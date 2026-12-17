@@ -78,8 +78,29 @@ body:not(.controls) :is(nav,#stops,#build,#curb){display:none}
  body:not(.controls) .track:before,body:not(.controls) .track:after{display:none}
  body:not(.controls) .knob{width:25px;height:25px;box-shadow:none}
 }
+#director{position:fixed;z-index:9;right:calc(10px + env(safe-area-inset-right));top:calc(10px + env(safe-area-inset-top));width:min(363px,94vw);border:1px solid #d0b78755;background:#101717f5;max-height:calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow:auto;overscroll-behavior:contain;color:#e5dbc5;font:12px monospace;touch-action:pan-y}
+#director header,#director .line{display:flex;align-items:center;gap:5px}
+#director header{padding:7px 10px;background:#172123;position:sticky;top:0;z-index:1;border-bottom:1px solid #ffffff20}
+#director strong{flex:1;color:#e1b577;letter-spacing:.12em}
+#director button,#director select,#director input:not([type=range],[type=checkbox]){font:inherit;min-height:32px;min-width:0;padding:5px;background:#1e2a2a;color:inherit;border:1px solid #d4c29a40;border-radius:3px}
+#director button:hover,#director button:focus-visible{border-color:#ceaa71;color:#ffe2af}
+#director select,#labelShot{flex:1}
+#director .line{justify-content:space-between;margin:6px 0}
+#director h3{font:11px monospace;letter-spacing:.15em;color:#d9ad6e;text-transform:uppercase;margin:14px 0 7px;border-top:1px solid #fcdea622;padding-top:11px}
+#director .row{display:grid;grid-template-columns:98px 1fr 72px;align-items:center;gap:5px;margin:4px 0}
+#director input{accent-color:#e0ad6c;min-width:0}
+#director input[type=range]{width:100%;touch-action:none}
+#director input[type=number]{text-align:right;user-select:text;-webkit-user-select:text}
+#director p{line-height:1.45;color:#afa996;margin:6px 0}
+#desk{padding:4px 12px 12px}
+#director.fold{width:auto;opacity:.58}
+#director.fold :is(#desk,strong){display:none}
+#tracing{position:fixed;inset:0;margin:auto;width:100vw;height:100dvh;pointer-events:none;object-fit:contain;z-index:3}
+.editing #thumbs,.editing #curb,.editing #build{display:none!important}
+.editing canvas{cursor:move}
+@media(pointer:coarse){#director input:not([type=range]){font-size:16px!important}#director button{min-height:36px}}
 </style></head><body>
-<canvas id="view"></canvas><output id="build" data-version="c734c273"></output>
+<canvas id="view"></canvas><output id="build" data-version="d74fe0e7"></output>
 <div id="dash" hidden aria-hidden="true">
 <svg viewBox="0 0 1280 192" preserveAspectRatio="none">
  <defs>
@@ -98,7 +119,25 @@ body:not(.controls) :is(nav,#stops,#build,#curb){display:none}
  <circle cx="1112" cy="106" r="6" fill="#c08848"/>
  <circle cx="157" cy="293" r="259" stroke="#050707" fill="none" stroke-width="32"/>
 </svg></div>
-<div id="stops"><select id="district" aria-label="Visit location"><option value="">27 · Visit…</option></select><select id="quality" aria-label="Quality"><option>Low</option><option>Medium</option><option selected>High</option></select></div>
+<img id="tracing" hidden alt="">
+<aside id="director" hidden aria-label="Cinematography">
+ <header><strong>27 &nbsp; / &nbsp; CAMERA</strong><button id="fold" title="Hide panel">−</button><button id="resume">Drive</button></header>
+ <div id="desk">
+ <div class="line"><select id="location" aria-label="Shot location"></select><button id="compose">Frame</button></div>
+ <p>Drag image to look · WASD to move · Q/E height · Shift fast · F hide panel</p>
+ <div class="line"><label><input id="wide" type="checkbox"> 2.39</label><label><input id="dashboard" type="checkbox"> Dash</label><label><input id="auto" type="checkbox"> Arrivals</label></div>
+ <div id="params"></div>
+ <h3>Reference</h3>
+ <div class="line"><button id="loadArt">Choose image</button><input hidden id="art" type="file" accept="image/*"><button id="trace">Overlay · R</button></div>
+ <label class="row">Opacity<input type="range" min="0" max="100" id="opacity" value="50"><input id="opacityN" type="number" min="0" max="100" value="50"></label>
+ <h3>Camera presets</h3>
+ <div class="line"><input id="labelShot" maxlength="56" placeholder="Shot name" aria-label="Shot name"><button id="saveShot">Save</button></div>
+ <div class="line"><select id="shots" aria-label="Saved shots"></select><button id="recall">Recall</button></div>
+ <div class="line"><button id="prefer">Use at stop</button><button id="restore">Reset stop</button><button id="exportShot">Export</button></div>
+ <p id="notice" role="status"></p>
+ </div>
+</aside>
+<div id="stops"><select id="district" aria-label="Visit location"><option value="">27 · Visit…</option></select><select id="quality" aria-label="Quality"><option>Low</option><option>Medium</option><option selected>High</option></select><button id="cameraTool">Camera</button></div>
 
 <section id="help" hidden><b>CITY CAB CO. &nbsp; / &nbsp; 27</b><br>Laurel Drive · Facing downhill<br>Follow Oak Terrace to Grant Street for Union Station.<br><span class="keyboardHelp">Hold ↑ to accelerate. Steer with ← → and brake with ↓.<br>Release ↓ at a stop, then hold it again to reverse.<br>WASD works too. Space always brakes.</span><span class="touchHelp">Push up to drive and angle left or right to steer.<br>Let go to coast. Pull down to brake.<br>At a stop, release and pull down again to reverse.</span><br><button id="start">Take the wheel<span class="keyboardHelp"> · Enter</span></button></section>
 <div id="curb" hidden></div>
@@ -4044,7 +4083,7 @@ function streetSolids(){
     }
   }
   index(cells,3);
-  if(kind==='wall')index(walls,13)
+  if(kind==='wall')index(walls,24)
  }
  function hit(x,z,yaw){
   const near=cells.get(key(x,z));
@@ -4096,7 +4135,7 @@ function makeCab(town){
   const lane=p.lane??2.6;
   x=link.from.x+link.dx*link.len*p.t-link.dz*lane;
   z=link.from.z+link.dz*link.len*p.t+link.dx*lane;
-  bank=0;depth=0;grip=1;stop()
+  impact=powered=false;bank=0;depth=0;grip=1;stop()
  }
  function stop(){speed=wheel=spin=0}
  function nearest(px,pz){
@@ -4123,11 +4162,11 @@ function makeCab(town){
   yaw=Math.atan2(-link.dz,-link.dx);
   const l=road.street;
   x=l.from.x+l.dx*road.along;z=l.from.z+l.dz*road.along;
-  orient(road);bank=0;depth=0;grip=1;stop()
+  orient(road);impact=powered=false;bank=0;depth=0;grip=1;stop()
  }
  // Decide once per press, including releases between animation frames.
  // A held brake stays a brake even after forward motion ends.
- let downMode=null;
+ let downMode=null,powered=false,impact=false;
  function controls(keys){
   if(!keys.has('ArrowDown'))downMode=null;
   else if(!downMode)downMode=speed>0||keys.has('Space')?'brake':'reverse';
@@ -4136,6 +4175,7 @@ function makeCab(town){
   const gas=keys.has('ArrowUp'),reverse=keys.has('r')||downMode==='reverse';
   const brake=keys.has('Space')||downMode==='brake';
   const steer=Number(keys.has('ArrowRight'))-Number(keys.has('ArrowLeft'));
+  powered=!brake&&(gas||reverse);
   const goal=brake?0:reverse?-4:gas?14:0;
   // Only power into the bank spins the tires. Backing out always works.
   const stuck=bank!==0&&Math.sign(goal)===bank;
@@ -4156,7 +4196,7 @@ function makeCab(town){
   const px=x+travel*Math.cos(heading),pz=z+travel*Math.sin(heading);
   // At 14 m/s a substep travels at most 12 cm. Reject both translation
   // and rotation on impact, leaving the last clear pose free to reverse.
-  if(town.solids?.hit(px,pz,heading)){speed=wheel=bank=0;return}
+  if(town.solids?.hit(px,pz,heading)){impact=true;speed=wheel=bank=0;return}
   const road=nearest(px,pz);
   const pack=clamp(town.snowDepth??.18,0,1);
   const l=road.street,edge=limit(l.road);
@@ -4169,7 +4209,7 @@ function makeCab(town){
     const sx=l.from.x+l.dx*road.along-side*l.dz*(edge-.08);
     const sz=l.from.z+l.dz*road.along+side*l.dx*(edge-.08);
     const tangent=Math.atan2(l.dz*Math.sign(dot),l.dx*Math.sign(dot));
-    if(town.solids?.hit(sx,sz,tangent)){speed=wheel=bank=0;return}
+    if(town.solids?.hit(sx,sz,tangent)){impact=true;speed=wheel=bank=0;return}
     x=sx;z=sz;yaw=tangent;
     speed*=Math.abs(dot)*.92;wheel=bank=0;orient(road);return
    }
@@ -4182,7 +4222,7 @@ function makeCab(town){
   }
   depth=nextDepth;
   grip=Math.min(1,grip+Math.abs(travel)*.45);
-  x=px;z=pz;yaw=heading;bank=0;
+  impact=false;x=px;z=pz;yaw=heading;bank=0;
   // Keep the incoming sign stable until we clear the junction.
   if(Math.hypot(x-link.to.x,z-link.to.z)>10)orient(road)
  }
@@ -4191,9 +4231,16 @@ function makeCab(town){
   const n=Math.ceil(dt*120);
   for(let i=0;i<n;i++)tick(dt/n,keys)
  }
- function pose(){return {x,z,dx:Math.cos(yaw),dz:Math.sin(yaw)}}
+ function restorePose(p){
+  if(![p.x,p.z,p.dx,p.dz].every(Number.isFinite))return false;
+  const heading=Math.atan2(p.dz,p.dx),road=nearest(p.x,p.z);
+  if(road.clearance<-.001||town.solids?.hit(p.x,p.z,heading))return false;
+  x=p.x;z=p.z;yaw=heading;orient(road);
+  impact=powered=false;bank=depth=0;grip=1;stop();return true
+ }
+ function pose(){return {x,z,powered,impact:impact||bank!==0,dx:Math.cos(yaw),dz:Math.sin(yaw)}}
  jump('Cab Stand');
- return {jump,step,pose,stop,recover,remaining,controls,get downMode(){return downMode},get link(){return link},get blocked(){return bank!==0},get bank(){return bank},get spin(){return spin},get speed(){return speed}}
+ return {jump,step,pose,restorePose,stop,recover,remaining,controls,get downMode(){return downMode},get link(){return link},get blocked(){return bank!==0},get bank(){return bank},get spin(){return spin},get speed(){return speed}}
 }
 
 </script>
@@ -4596,7 +4643,7 @@ makeCab=function(graph){
    'view/Market elevated':[[35,2.23,109],[46,5.2,136]]
   };
   const study=studies[name.slice(5)];
-  if(study)shots[name]=study[4];
+  if(study)shots[name]=[...study[4].slice(0,3),study[4][3],Object.values(studies).indexOf(study)];
   scene=shots[name]&&{...pose(),shot:shots[name]};
   const target={'Main Street':'Hale’s','The Flats':'Bellhaven Mill'}[name.slice(5)]||name.slice(5);
   preview=name.startsWith('view/')&&graph.places[target]?{...pose(),target:graph.places[target]}:null
@@ -4637,6 +4684,7 @@ makeCab=function(graph){
  const initial=typeof window==='undefined'?null:new URLSearchParams(location.search).get('scene');
  cab.jump('view/'+(/^[1-4]$/.test(initial)?Object.keys(studies)[Number(initial)-1]:'The Heights'));
  if(typeof thumbDrive==="function"&&matchMedia("(pointer:coarse)").matches)thumbDrive(cab);
+ const advance=cab.step;cab.step=(dt,keys)=>{if(!graph.cinema?.editing)advance(dt,keys)}
  return cab
 };
 
@@ -4797,7 +4845,7 @@ function heightsAir(T,renderer,view,U,lamps,panes,roomScene){
     uniform vec3 taxi;uniform vec4 street[24];uniform int streetCount;
     uniform vec4 glass[32],facing[32];
     uniform int paneCount;
-    uniform float cityNight,clock,scatter,density,level,interior,lights,beams,bloom,pitch,steps,focus,aperture,softness;
+    uniform float cutaway,exposure,cityNight,clock,scatter,density,level,interior,lights,beams,bloom,pitch,steps,focus,aperture,softness;
     float sq(float x){return x*x;}
     float hash(vec2 p){return fract(52.982*fract(dot(p,vec2(.06711,.00584))));}
     vec3 rayAt(){return mat3(pose)*(rays*vec4(v*2.-1.,1.,1.)).xyz;}
@@ -4811,6 +4859,9 @@ function heightsAir(T,renderer,view,U,lamps,panes,roomScene){
   void main(){
    vec3 eye=pose[3].xyz,ray=normalize(rayAt());
    float d=depthAt()*length(rayAt());
+   // Start the volume march at the visible set for the long-lens views.
+   float skip=min(d,cutaway*length(rayAt()));
+   eye+=skip*ray;d-=skip;
    float ds=min(d,64.)/steps,jitter=.05+.9*hash(gl_FragCoord.xy);
    float warm=0.,mist=0.,cones=0.;
    // Sample only the visible segment. The taxi's local forward axis follows the slope.
@@ -4902,7 +4953,7 @@ function heightsAir(T,renderer,view,U,lamps,panes,roomScene){
    vec2 px=.72/vec2(textureSize(lightTex,0));
    vec3 vol=.25*(texture2D(lightTex,v+px).rgb+texture2D(lightTex,v-px).rgb+
                  texture2D(lightTex,v+vec2(px.x,-px.y)).rgb+texture2D(lightTex,v+vec2(-px.x,px.y)).rgb);
-   float d=depthAt();
+   float d=max(0.,depthAt()-cutaway);
    float fog=1.-exp(-density*(vol.b+.004*min(80.,max(0.,d-30.))));
    vec3 tint=mix(vec3(.13,.167,.176),vec3(.284,.323,.321),smoothstep(18.,95.,d));
    vec3 col=mix(raw*.84,tint,fog*.78);
@@ -4951,7 +5002,7 @@ function heightsAir(T,renderer,view,U,lamps,panes,roomScene){
    }
    vec3 soft=tent(softTex),halo=tent(wide);
    c=mix(c,soft,softness)+(.4*soft*soft+.38*halo*halo)*bloom;
-   c=max(c-.026,0.);
+   c=max(c-.026,0.)*exp2(exposure);
    c*=1.-(.56-.21*cityNight)*smoothstep(.17,.72,length(v-.5));
    c+=(hash(gl_FragCoord.xy+floor(clock*16.))-.5)*.012;
    gl_FragColor=vec4(c,1.);
@@ -4966,10 +5017,12 @@ function heightsAir(T,renderer,view,U,lamps,panes,roomScene){
   air.setSize(Math.ceil(w*scale),Math.ceil(h*scale));
   for(const b of pyramid){w=Math.ceil(w/2);h=Math.ceil(h/2);b.setSize(w,h)}
  },draw(scene,pitch){
+  uniforms.nearFar.value.set(view.near,view.far);
   uniforms.pitch.value=pitch;
-  const byDistance=(a,b)=>view.position.distanceToSquared(a)-view.position.distanceToSquared(b);
-  uniforms.streetCount.value=lampWeights(view.position,lamps,uniforms.street.value);
-  const active=panes.filter(({center:p})=>Math.hypot(p.x-view.position.x,p.y-view.position.y,p.z-view.position.z)<62).sort((a,b)=>byDistance(a.center,b.center)).slice(0,32);
+  const origin=view.getWorldDirection(new T.Vector3()).multiplyScalar(U.cutaway.value).add(view.position);
+  const byDistance=(a,b)=>origin.distanceToSquared(a)-origin.distanceToSquared(b);
+  uniforms.streetCount.value=lampWeights(origin,lamps,uniforms.street.value);
+  const active=panes.filter(({center:p})=>Math.hypot(p.x-origin.x,p.y-origin.y,p.z-origin.z)<62).sort((a,b)=>byDistance(a.center,b.center)).slice(0,32);
   uniforms.paneCount.value=active.length;
   uniforms.glass.value=active.map(p=>p.center);
   uniforms.facing.value=active.map(p=>p.axis);
@@ -5739,6 +5792,8 @@ function buildDistricts({T,U,scene,person,shader,ground,shape,branch,emit,lit,la
     box(u,-.98,2.51,4,.085,.12,iron)
    }
    // Backlight the boarding line without flattening the dark doorways.
+   // Recesses under the station canopy break the light between bays.
+   for(let u=-18;u<=18;u+=2)box(u,-1.76,3.54,.105,.24,3.58,iron);
    for(const u of [-16,-8,-4,4,8,16]){
     box(u,-.53,1.74,3.48,3.22,.22,lit(8));
     for(const j of [-1,0,1])box(u+j,-.68,1.73,.084,3.27,.12,iron);
@@ -5758,6 +5813,8 @@ function buildDistricts({T,U,scene,person,shader,ground,shape,branch,emit,lit,la
    person(x+8,y,facade+4.57,1.79,102,false,-.86);box(8.59,-4.57,.25,.65,.5,.32,iron);
    box(8.59,-4.57,.55,.23,.12,.072,iron);
    for(const u of [8.39,8.79])box(u,-4.74,.25,.033,.5,.028,0x45362d);
+   // Recesses under the station canopy break the light between bays.
+   for(let u=-18;u<=18;u+=2)box(u,-1.76,3.54,.105,.24,3.58,iron);
    for(const u of [-16,-8,-4,4,8,16])box(u,-2.9,3.32,.94,.13,.72,lit(94))
   }
   if(diner){
@@ -5770,7 +5827,7 @@ function buildDistricts({T,U,scene,person,shader,ground,shape,branch,emit,lit,la
    }
    box(18,-.4,3,6,.27,2.7,iron);
    for(const u of [20.8,15.2])box(u,-.4,1.48,.13,3,.14,iron);
-   box(18,-.4,.52,4,.15,.67,brick);person(x+22.7,y,facade-1.2,1.84,2);
+   box(18,-.4,.52,4,.15,.67,brick);person(x+22.7,y,facade-1.2,1.84,104);
    box(18,-.6,2.81,.74,.09,.42,lit(80));lamps.push(new T.Vector3(x+18,y+2.76,facade-.6));
    box(0,-.81,.56,w,.12,1.85,iron);
    for(const k of [-1,1])box(k*(w/2),-.7,3.66,4.4,.44,4.4,iron,'tank')
@@ -5834,9 +5891,301 @@ function buildDistricts({T,U,scene,person,shader,ground,shape,branch,emit,lit,la
 }
 
 </script>
+<script>// Horizontal 36 mm gate. The matte crops the vertical field without stretching it.
+const filmGate=2.39;
+const cinemaStops=[
+ {name:'Star Diner',x:73,z:120,rx:22,rz:9,eye:[74,1.35,51],aim:[73,6.7,130],mm:65,near:59,focus:78},
+ {name:'Main Street',x:-32,z:0,rx:20,rz:9,eye:[-14.4,1.46,-2.6],aim:[-48,2,-9.4],mm:35,near:.18,focus:27},
+ {name:'The Heights',x:223,z:-506,rx:9,rz:12,eye:[229,61,-543],aim:[227,60.5,-489],mm:50,near:.18,focus:37},
+ {name:'Union Station',x:309,z:220,rx:24,rz:9,eye:[399,1.52,240.3],aim:[309,8.45,211],mm:75,near:66,focus:86}
+];
+function cinemaRig(T,view,U,deck){
+ const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x)),smooth=x=>x*x*(3-2*x);
+ const mix=(a,b,t)=>a+(b-a)*t;
+ const rad=Math.PI/180;
+ const end=new T.PerspectiveCamera(),anchor=new T.Vector3();
+ const panel=el('dash'),canvas=el('view');
+ let dwell=0,blend=0,approach=0,active=-1,travelled=0,previous,locked=null,editing=null,latest,nearest=0;
+ let enabled=true;
+ const storeKey='27.cinema.v1';
+ let library={};
+ try{library=JSON.parse(localStorage.getItem(storeKey))||{};enabled=library.enabled!==false}catch{}
+ const write=()=>{try{localStorage.setItem(storeKey,JSON.stringify(library));return true}catch{return false}};
+ function read(camera){
+  const e=new T.Euler().setFromQuaternion(camera.quaternion,'YXZ');
+  return {x:camera.position.x,y:camera.position.y,z:camera.position.z,yaw:e.y/rad,tilt:e.x/rad,roll:e.z/rad,
+   mm:18/(camera.aspect*Math.tan(camera.fov*rad/2)),near:camera.near}
+ }
+ function preset(i){
+  const s=cinemaStops[i];
+  end.position.set(...s.eye);end.lookAt(...s.aim);
+  return {...read(end),mm:s.mm,near:s.near,focus:s.focus,aperture:.78,softness:.35,exposure:.14,
+   density:[.42,.89,.78,.44][i],scatter:.77,level:37,beams:i===1?.61:1.3,bloom:.12,dash:i===1,gate:true}
+ }
+ function pose(camera,s){
+  camera.position.set(s.x,s.y,s.z);
+  camera.rotation.set(s.tilt*rad,s.yaw*rad,s.roll*rad,'YXZ')
+ }
+ const look=['density','level','scatter','beams','focus','aperture','softness','exposure','bloom'];
+ const options={};
+ function frame(p,inside,dt,cut,framed,cab){
+  const last=previous;previous=p;
+  const distance=last&&!cut?Math.hypot(p.x-last.x,p.z-last.z):0;
+  const speed=distance/Math.max(.001,dt);
+  let best=Infinity;
+  for(const [i,s] of cinemaStops.entries()){
+   const d=Math.hypot(s.x-p.x,s.z-p.z);
+   if(d<best){best=d;nearest=i}
+  }
+  const s=cinemaStops[nearest];
+  const near=Math.abs(p.x-s.x)<=s.rx&&Math.abs(p.z-s.z)<=s.rz;
+  const shot=framed?p.shot[4]:undefined;
+  const blocked=inside||p.shot||editing||!enabled;
+  if(cut||blocked){active=-1;dwell=blend=approach=travelled=0;locked=null}
+  travelled+=distance;
+  const ahead=(s.x-p.x)*p.dx+(s.z-p.z)*p.dz;
+  const favor=!blocked&&speed>.2&&best<53&&ahead>0&&nearest!==2?
+   smooth(clamp((53-best)/28))*smooth(clamp(ahead/12)):0;
+  approach=mix(approach,favor,1-Math.exp(-dt*2.6));
+  if(approach>.001){
+   const side=(s.x-p.x)*p.dz-(s.z-p.z)*p.dx;
+   const facing=nearest===0?1:-1;
+   const bias=clamp((side-facing*p.dx*11)/12,-1,1)*approach;
+   view.rotateY(bias*.067);view.fov*=1-.036*approach;
+   const reach=town.solids.reach(view.position.x,view.position.z,p.dz*Math.sign(bias),-p.dx*Math.sign(bias),.43*Math.abs(bias));
+   view.position.x+=p.dz*reach*Math.sign(bias);view.position.z-=p.dx*reach*Math.sign(bias)
+  }
+  // A stationary launch or a held throttle against an obstacle is not an arrival.
+  const stopped=!blocked&&near&&speed<.055&&!p.powered&&!p.impact&&travelled>.85;
+  if(stopped&&active<0){
+   dwell+=dt;
+   if(dwell>=.95){
+    active=nearest;
+    locked=library.preferred?.[nearest]||arrival(p,nearest);
+    anchor.set(p.x,deck(p.x,p.z)+.9,p.z)
+   }
+  }else if(!stopped)dwell=0;
+  if(active>=0){
+   blend=clamp(blend+dt*(stopped?1/3.1:-3.7));
+   if(!blend){active=-1;locked=null;travelled=0}
+  }
+  let weight=smooth(blend);
+  let target=locked;
+  if(shot!==undefined){target=library.preferred?.[shot]||preset(shot);weight=1}
+  if(editing){target=editing;weight=1}
+  let matte=0,showDash=inside;
+  U.exposure.value=0;U.cutaway.value=0;
+  if(target){
+   pose(end,target);
+   if(active>=0&&weight<1){
+    // Orbit about the cab, rather than passing through it on a reverse angle.
+    const a=view.position,b=end.position;
+    const u=Math.atan2(a.x-anchor.x,a.z-anchor.z),v=Math.atan2(b.x-anchor.x,b.z-anchor.z);
+    const angle=u+Math.atan2(Math.sin(v-u),Math.cos(v-u))*weight;
+    const x=Math.sin(angle),z=Math.cos(angle);
+    const radius=mix(Math.hypot(a.x-anchor.x,a.z-anchor.z),Math.hypot(b.x-anchor.x,b.z-anchor.z),weight);
+     const r=Math.min(radius,town.solids.reach(anchor.x,anchor.z,x,z,radius)+weight*target.near);
+    const start=view.quaternion.clone();
+    view.position.set(anchor.x+r*x,mix(a.y,b.y,weight)+.85*Math.sin(weight*Math.PI),anchor.z+r*z);
+    view.lookAt(anchor);
+    if(weight<.5)view.quaternion.slerp(start,(1-2*weight)**2);
+    else view.quaternion.slerp(end.quaternion,(2*weight-1)**2)
+   }else{view.position.copy(end.position);view.quaternion.copy(end.quaternion)}
+   matte=target.gate?weight:0;
+   U.cutaway.value=mix(0,target.near,weight);
+   view.fov=mix(view.fov,2*Math.atan(18/(target.mm*(target.gate?Math.min(filmGate,view.aspect):view.aspect)))/rad,weight);
+   for(const k of look)U[k].value=mix(U[k].value,target[k],weight);
+   showDash=target.dash&&weight>.88
+  }
+  cab.visible=!showDash;
+  if(panel.hidden===!!showDash)panel.hidden=!showDash;
+  view.updateProjectionMatrix();
+  U.clipRange.value.set(view.near,view.far);
+  const inset=50*matte*Math.max(0,1-view.aspect/filmGate);
+  const side=50*matte*Math.max(0,1-filmGate/view.aspect);
+  if(matte||canvas.style.clipPath)canvas.style.clipPath=matte?'inset('+inset+'% '+side+'%)':'';
+  if(showDash)panel.style.bottom=inset+'%';
+  if(showDash)panel.style.height=matte?'min(25vh,10vw)':'';
+  latest={...read(view),near:U.cutaway.value||.18,gate:matte>.5,dash:!!showDash};
+  if(latest.gate)latest.mm*=Math.max(1,view.aspect/filmGate);
+  for(const k of look)latest[k]=U[k].value;
+  if(editing)options.refresh(dt);
+  return {active,weight,nearest,dwell,approach}
+ }
+ function arrival(p,i){
+  // Local blocking keeps the taxi and the lit facade in the same frame.
+  const s=cinemaStops[i],high=i===2,base=preset(i);
+  const direction=p.dx>0?1:-1;
+  const offset=high?[.06,-1]:i===0?[-direction*.61,-1]:[-direction,.52];
+  const n=Math.hypot(...offset),dx=offset[0]/n,dz=offset[1]/n;
+  const distance=town.solids.reach(p.x,p.z,dx,dz,high?21:19);
+  const x=p.x+dx*distance,z=p.z+dz*distance,y=deck(p.x,p.z);
+  end.position.set(x,Math.max(deck(x,z)+1.46,y+(high?3.5:1.6)),z);
+  end.lookAt(p.x+clamp((s.x-p.x)*.35,-4,4),y+(high?3.1:2),p.z+(high?3:i===0?1:-2.5));
+  return {...base,...read(end),mm:clamp(distance*(high?2.15:1.52),16,50),near:.18,focus:distance,
+   density:U.density.value,beams:1.22,dash:false,aperture:.59}
+ }
+ return {frame,options,preset,read,pose,library,write,get current(){return latest},get nearest(){return nearest},
+  get enabled(){return enabled},set enabled(v){enabled=library.enabled=v;write()},
+  get editing(){return editing},set editing(v){editing=v}}
+}
+
+function setupCameraDesk(rig,car){
+ const desk=el('director'),tracing=el('tracing'),lens=el('location'),canvas=el('view');
+ const keys=new Set(),fields={},files=new Map(),lib=rig.library;
+ const names=['01-Star-Diner','02-Main-Street','03-The-Heights','04-Union-Station'];
+ const local=!!document.querySelector('base');
+ const note=text=>el('notice').textContent=text;
+ const slot=()=>lens.selectedIndex;
+ const title=i=>names[i].slice(0,2)+' · '+cinemaStops[i].name;
+ cinemaStops.forEach((s,i)=>lens.add(new Option(title(i),i)));
+ const definitions=[
+  'Lens & light',['mm','Lens mm',12,180,.1],['focus','Focus m',.5,250,.1],['aperture','Aperture',0,4,.01],
+  ['exposure','EV',-2,2,.01],['softness','Diffusion',0,1,.01],['bloom','Bloom',0,1,.01],
+  'Camera · metres & degrees',['x','East',-1100,1100,.05],['y','Height',-3,220,.05],['z','South',-1000,1000,.05],
+  ['yaw','Yaw',-180,180,.1],['tilt','Tilt',-89,89,.1],['roll','Roll',-180,180,.1],['near','Set clip m',.1,160,.01],
+  'Atmosphere',['level','Fog height',-5,120,.1],['density','Density',0,2.5,.01],['scatter','Scattering',0,2,.01],['beams','Beams',0,2.5,.01]
+ ];
+ function pair(range,num,fn){
+  range.oninput=()=>{num.value=range.value;fn(+num.value)};
+  num.oninput=()=>{if(num.value!==''&&num.validity.rangeOverflow===false&&!num.validity.rangeUnderflow){range.value=num.value;fn(+range.value)}};
+  num.onchange=()=>{if(num.value!=='')range.value=num.value;range.oninput()}
+ }
+ for(const def of definitions){
+  if(typeof def==='string'){
+   const h=document.createElement('h3');h.textContent=def;el('params').append(h);continue
+  }
+  const [key,label,min,max,step]=def,l=document.createElement('label');
+  l.className='row';l.textContent=label;
+  const range=document.createElement('input'),num=document.createElement('input');
+  for(const input of [range,num]){
+   Object.assign(input,{type:input===num?'number':'range',min,max,step,id:key+(input===num?'N':'Slider')});
+   input.setAttribute('aria-label',label+(input===num?' value':''));l.append(input)
+  }
+  pair(range,num,value=>rig.editing[key]=value);
+  fields[key]=()=>{range.value=rig.editing[key];num.value=range.value};
+  el('params').append(l)
+ }
+ function sync(){
+  for(const set of Object.values(fields))set();
+  el('wide').checked=rig.editing.gate;el('dashboard').checked=rig.editing.dash;
+  el('auto').checked=rig.enabled
+ }
+ el('wide').onchange=e=>rig.editing.gate=e.target.checked;
+ el('dashboard').onchange=e=>rig.editing.dash=e.target.checked;
+ el('auto').onchange=e=>rig.enabled=e.target.checked;
+ function overlay(on){
+  tracing.hidden=!on;
+  if(!on)return;
+  if(files.has(slot()))tracing.src=files.get(slot());
+  else if(local)tracing.src='Visual References/Bellhaven/'+names[slot()]+'.png';
+  else{tracing.hidden=true;el('art').click()}
+ }
+ tracing.onerror=()=>{tracing.hidden=true;note('Choose a local image for this view.')};
+ el('art').onchange=e=>{
+  const f=e.target.files[0];if(!f)return;
+  if(files.has(slot()))URL.revokeObjectURL(files.get(slot()));
+  files.set(slot(),URL.createObjectURL(f));overlay(true);e.target.value=''
+ };
+ el('loadArt').onclick=()=>el('art').click();
+ el('trace').onclick=()=>overlay(tracing.hidden);
+ pair(el('opacity'),el('opacityN'),v=>tracing.style.opacity=v/100);
+ el('opacity').oninput();
+ lens.onchange=()=>{overlay(false);note('Frame to move the cab to '+title(slot()))};
+ function compose(i){
+  car.jump('view/'+title(i));lens.selectedIndex=i;overlay(false);
+  rig.editing=rig.preset(i);sync();note('Original frame · '+title(i))
+ }
+ el('compose').onclick=()=>compose(slot());
+ function list(){
+  el('shots').replaceChildren();
+  for(const shot of lib.shots||[])el('shots').add(new Option(shot.name));
+  el('recall').disabled=!lib.shots?.length
+ }
+ function snapshot(){
+  const {x,z,dx,dz}=car.pose();
+  return {location:slot(),camera:{...rig.editing},cab:{x,z,dx,dz}}
+ }
+ function persist(text){note(rig.write()?text:'Storage unavailable. Export to keep this shot.')}
+ el('saveShot').onclick=()=>{
+  const name=el('labelShot').value.trim()||title(slot())+' · '+((lib.shots?.length||0)+1);
+  lib.shots??=[];lib.shots.unshift({name,...snapshot()});list();el('labelShot').value='';persist('Saved on this device · '+name)
+ };
+ el('recall').onclick=()=>{
+  const shot=lib.shots[el('shots').selectedIndex];if(!shot)return;
+  compose(shot.location);
+  const clear=!shot.cab||car.restorePose(shot.cab);
+  rig.editing={...shot.camera};sync();note(clear?shot.name:'Saved cab position blocked. Using the location start.')
+ };
+ el('prefer').onclick=()=>{
+  lib.preferred??={};lib.preferred[slot()]={...rig.editing};persist('Preferred frame · '+title(slot()))
+ };
+ el('restore').onclick=()=>{
+  if(lib.preferred)delete lib.preferred[slot()];
+  compose(slot());persist('Automatic framing restored · '+title(slot()))
+ };
+ el('exportShot').onclick=()=>{
+  const data={version:1,units:'metres, degrees, 36 mm gate',name:el('labelShot').value||title(slot()),...snapshot()};
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+  link.download='27-'+names[slot()]+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),5000)
+ };
+ function fold(){el('fold').textContent=desk.classList.toggle('fold')?'+':'−'}
+ el('fold').onclick=fold;
+ function toggle(){
+  if(guide.visible)return;
+  keys.clear();car.stop();overlay(false);
+  if(rig.editing){rig.editing=null;desk.hidden=true;document.body.classList.remove('editing');return}
+  document.body.classList.remove('controls');document.body.classList.add('editing');
+  rig.editing={...rig.current};desk.hidden=false;
+  if(desk.classList.contains('fold'))fold();
+  lens.selectedIndex=rig.nearest;sync();list();desk.scrollTop=0;
+  note('F4 camera · Esc drive · Aperture 0 keeps deep focus')
+ }
+ el('cameraTool').onclick=el('resume').onclick=toggle;
+ addEventListener('keydown',e=>{
+  if(e.key==='F4'&&!e.shiftKey&&!guide.visible){e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)toggle();return}
+  if(!rig.editing)return;
+  e.stopImmediatePropagation();
+  if(e.key==='Escape'){toggle();return}
+  if(e.target.matches('input,select')&&e.target.type!=='range')return;
+  const k=e.key.toLowerCase();
+  if(['w','s','a','d','q','e','shift'].includes(k)){keys.add(k);e.preventDefault()}
+  if(!e.repeat&&k==='f')fold();
+  if(!e.repeat&&k==='r')overlay(tracing.hidden)
+ },true);
+ addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()),true);
+ addEventListener('blur',()=>keys.clear());
+ let drag;
+ canvas.addEventListener('pointerdown',e=>{
+  if(!rig.editing)return;
+  canvas.setPointerCapture(e.pointerId);drag=e
+ });
+ canvas.addEventListener('lostpointercapture',()=>drag=null);
+ const wrap=a=>((a+540)%360)-180;
+ canvas.addEventListener('pointermove',e=>{
+  const s=rig.editing;
+  if(!s||drag?.pointerId!==e.pointerId)return;
+  const rate=36/s.mm*57.3/innerWidth;
+  s.yaw=wrap(s.yaw-(e.clientX-drag.clientX)*rate);
+  s.tilt=Math.max(-89,Math.min(89,s.tilt-(e.clientY-drag.clientY)*rate));drag=e;
+  fields.yaw();fields.tilt()
+ });
+ rig.options.refresh=dt=>{
+  if(!keys.size)return;
+  const s=rig.editing,r=s.yaw*Math.PI/180,d=dt*(keys.has('shift')?20:3);
+  const f=keys.has('w')-keys.has('s'),u=keys.has('d')-keys.has('a');
+  s.x+=d*(Math.cos(r)*u-Math.sin(r)*f);s.z-=d*(Math.cos(r)*f+Math.sin(r)*u);
+  s.y+=d*(keys.has('e')-keys.has('q'));fields.x();fields.y();fields.z()
+ }
+}
+
+</script>
 <script>// The same cab, snow and optical stack as the single-road study, with a free yaw.
 function cityCamera({T,animateStreet,train,scene,view,renderer,airPass,ground,U,tracks,cab,tails,roomHalo,groups,snow,snowGeo,flakes}){
  const deck=(x,z)=>ground(z)+riverfront.lift(x,z);
+ const rig=cinemaRig(T,view,U,deck);
+ town.cinema=rig;
  const defaults={level:37,density:.8,scatter:.72,beams:1.27,bloom:.08,focus:22,aperture:0,softness:.31,shadows:.72,interior:1.31,roomHaze:2,lights:2,windows:.58};
  for(const [k,v] of Object.entries(defaults))U[k].value=v;
  roomHalo.opacity=defaults.interior;
@@ -5869,8 +6218,6 @@ function cityCamera({T,animateStreet,train,scene,view,renderer,airPass,ground,U,
   const {x,z,dx,dz}=p,y=deck(x,z)+.045,grade=(deck(x,z+1.46)-deck(x,z-1.46))/2.92;
   U.clock.value+=dt;U.brake.value=Number(braking);
   U.taxi.value.set(x,y,z);U.dir.value.set(dx,dz);
-  // Wrap beyond the city limits, in the far fog.
-  if(Math.hypot(x+42,z)<110||Math.hypot(x-318,z-212)<110)animateStreet(U.clock.value);
   // Cue the train when cutting to Market. Continue along the same track on departure.
   if(p.shot?.[3]==='market'&&p.shot!==last?.shot)trainStart=U.clock.value;
   train.position.x=((U.clock.value-trainStart)*11+855)%1880-1056;
@@ -5886,16 +6233,16 @@ function cityCamera({T,animateStreet,train,scene,view,renderer,airPass,ground,U,
   const forward=new T.Vector3(dx,grade*dz,dz).normalize();
   const right=new T.Vector3().crossVectors(normal,forward).normalize();
   const framed=!inside&&p.shot?.[2],dash=framed&&p.shot[3]==='dash';
-  const panel=el('dash');
-  if(panel.hidden===Boolean(inside||dash))panel.hidden=!(inside||dash);
+  view.near=.18;
+
   cab.position.set(x,y+.01,z);cab.visible=!inside&&!dash;
   cab.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(right,normal,forward));
   tails.forEach(m=>m.opacity=braking?1:.58);
   // Avoid the extreme wide angle of fitting the landscape shot into portrait.
   const framing=inside||p.shot?1.08/view.aspect:Math.min(.62,1.08/view.aspect);
-  view.fov=Math.max(inside?49:34,Math.atan(framing)*360/Math.PI);
+  view.fov=inside||p.shot?Math.max(inside?49:34,Math.atan(framing)*360/Math.PI):
+   Math.min(64,Math.atan(18/(29*view.aspect))*360/Math.PI);
   if(framed)view.fov=2*Math.atan(Math.tan(framed*Math.PI/360)*Math.min(1.65,Math.max(1,2.39/view.aspect)))*180/Math.PI;
-  view.updateProjectionMatrix();
   // Pull in immediately at a wall and ease back out once the corner clears.
   const clearance=town.solids.reach(x,z,-dx,-dz,11.8);
   arm=cut||inside||p.shot?clearance:
@@ -5919,12 +6266,19 @@ function cityCamera({T,animateStreet,train,scene,view,renderer,airPass,ground,U,
   U.density.value=[.51,.8,1.21][weather]*(framed?1.1:p.shot&&!inside?.68:1);
   U.beams.value=inside||dash?.63:defaults.beams;
   U.softness.value=framed?.39:defaults.softness;
+  for(const key of ['focus','aperture','level','bloom'])U[key].value=defaults[key];
+  U.scatter.value=[1.1,.72,.48][el('hour').selectedIndex];
+  rig.state=rig.frame(p,inside,dt,cut,framed,cab);
+  const {active,weight}=rig.state;
+  if(Math.hypot(x+42,z)<110||Math.hypot(x-318,z-212)<110||Math.hypot(x-73,z-120)<100)
+   animateStreet(U.clock.value,active,weight);
   U.twigRange.value=[62,92,138][quality];
   for(const {mesh} of groups)mesh.visible=mesh.boundingSphere.distanceToPoint(view.position)<U.twigRange.value+2;
-  const center=view.getWorldDirection(new T.Vector3()).multiplyScalar(12).add(view.position).toArray();
+  const center=view.getWorldDirection(new T.Vector3()).multiplyScalar(12+U.cutaway.value).add(view.position).toArray();
+  const gust=.72*Math.sin(.49*U.clock.value)+.34*Math.sin(1.22*U.clock.value);
   for(let i=0;i<snow.length;i++){
    const a=i%3;
-   snow[i]=center[a]+((snow[i]-center[a]+4221+dt*(a===0?-1.12+.52*Math.sin(U.clock.value+i%11):a===1?-1.15-(i%7)*.19:.2))%42)-21
+   snow[i]=center[a]+((snow[i]-center[a]+4221+dt*(a===0?-1.12+gust+.52*Math.sin(U.clock.value+i%11):a===1?-1.15-(i%7)*.19:.2))%42)-21
   }
   snowGeo.attributes.position.needsUpdate=true;
   snowGeo.setDrawRange(0,[3100,5600,8200][quality]*(weather===2?1:framed?.21:.46)|0);
@@ -5953,16 +6307,16 @@ const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t)};
 const {ground,road,slope,halfWidth}=heightsProfile();
 let seed=27;
 const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
-const U={cityNight:{value:integrated?1:0},flakeScale:{value:1},pack:{value:0}};
+const U={cutaway:{value:0},exposure:{value:0},cityNight:{value:integrated?1:0},flakeScale:{value:1},pack:{value:0}};
 for(const name of ['level','density','scatter','beams','bloom','focus','aperture','softness','shadows','interior','roomHaze','lights','windows','clock','brake'])U[name]={value:0};
 U.taxi={value:new T.Vector3()};U.dir={value:new T.Vector2()};
 const shared=`
- uniform float cityNight,level,density,scatter,interior,lights,windows,clock,brake;
+ uniform float cutaway,cityNight,level,density,scatter,interior,lights,windows,clock,brake;
  uniform vec3 taxi;
  uniform vec2 dir;
  float sq(float x){return x*x;}
  vec3 fogged(vec3 p,vec3 base,float emission){
-  float d=distance(p,cameraPosition);
+  float d=max(0.,distance(p,cameraPosition)-cutaway*.84);
   float a=smoothstep(-22.,24.,level-cameraPosition.y);
   float b=smoothstep(-22.,24.,level-p.y);
   float layer=exp(-sq((p.y-level*.47+3.*sin(.038*p.x+clock*.12)+2.*sin(.055*p.z)) / 13.));
@@ -6008,7 +6362,7 @@ const sky=new T.Mesh(new T.SphereGeometry(2300,40,24),shader(`
 }`,{depthWrite:false}));sky.renderOrder=-5;scene.add(sky);
 U.twigRange={value:90};
 const solids=shader(`
- varying vec3 shade;
+ varying vec3 shade;varying float clipDepth;
  uniform float twigRange;
  void main(){
  vec3 local=position;
@@ -6022,7 +6376,8 @@ const solids=shader(`
  if(glow>0.)col=vec3(.21,.15,.085);
  shade=instanceColor.b>=2.?roomShade(p,instanceColor):mist(p,col,glow);
  gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
- }`,`varying vec3 shade;void main(){gl_FragColor=vec4(shade,1.);}`);
+ clipDepth=gl_Position.w;
+ }`,`varying vec3 shade;varying float clipDepth;void main(){if(clipDepth<cutaway)discard;gl_FragColor=vec4(shade,1.);}`);
 // Static overhangs and contact shading in house coordinates. Evaluate before fog
 // so distant buildings disappear into the same air as everything around them.
 const facades=shader(`
@@ -6393,7 +6748,7 @@ function glaze(x,y,z,w,h,angle,bounds=crestRoom){
 }
 // Shared silhouette in local metres. Use the same batches as the furnishings.
 function person(x,y,z,height=1.73,style=Math.round(Math.abs(x*3+z)),inside=false,yaw=style%2?.72:-.86){
- const walking=style===101,acting=walking||style===102;
+ const walking=style===101,acting=walking||style===102||style===104;
  const k=height/1.73,c=Math.cos(yaw),s=Math.sin(yaw);
  const coat=inside?[0x443128,0x574031,0x352821][style%3]:[0x11171b,0x221e20,0x1e2425][style%3];
  const dark=inside?0x30241f:0x101416,skin=inside?0x664736:0x493930;
@@ -6405,7 +6760,7 @@ function person(x,y,z,height=1.73,style=Math.round(Math.abs(x*3+z)),inside=false
   const axis=new T.Vector3(c*u+s*t,v,c*t-s*u);
   part(a[0]+u/2,a[1]+v/2,a[2]+t/2,r,axis.length()+.045,r,color,'tank',new T.Quaternion().setFromUnitVectors(up,axis.normalize()))
  }
- const setJoint=(pivot,sign)=>{if(acting)joint={x,y,z,pivot:pivot*k,sign,walking}};
+ const setJoint=(pivot,sign)=>{if(acting)joint={x,y,z,pivot:pivot*k,sign,walking,style}};
  const long=!inside&&style%3!==1;
  for(const sign of [-1,1]){
   setJoint(.83,sign);
@@ -6437,13 +6792,14 @@ function person(x,y,z,height=1.73,style=Math.round(Math.abs(x*3+z)),inside=false
 // The shopper walks the display frontage, turning at the ends. The
 // passenger shifts weight under the canopy. Static batches stay untouched.
 const motionMatrix=new T.Matrix4(),turnMatrix=new T.Matrix4();
-function animateStreet(time){
+function animateStreet(time,active,weight){
  for(const {mesh,list} of moving){
   list.forEach(([rest,,,bone],i)=>{
    const {x,y,z,pivot,sign,walking}=bone;
    const phase=time*.14+.29,travel=walking?8*Math.sin(phase):0;
    const stride=Math.cos(phase),step=travel*5.1;
-   const angle=walking?sign*.38*Math.sin(step)*Math.min(1,Math.abs(stride)*4):.048*Math.sin(time*1.18)*sign;
+   const greeting=sign===1&&pivot>1.2&&((active===3&&bone.style===102)||(active===0&&bone.style===104));
+   const angle=greeting?-weight*(1.93+.13*Math.sin(time*3.6)):walking?sign*.38*Math.sin(step)*Math.min(1,Math.abs(stride)*4):.048*Math.sin(time*1.18)*sign;
    const turn=walking?Math.PI*(.5-.5*clamp(stride*5,-1,1)):.19*Math.sin(time*.86);
    const bob=walking?.034*Math.sin(step)**2:.005*Math.sin(time*2);
    motionMatrix.makeTranslation(-x,-y-pivot,-z);
@@ -6645,7 +7001,7 @@ scene.add(new T.Points(points,shader(`
   float d=max(1.,-mv.z);
   gl_Position=projectionMatrix*mv;
   gl_PointSize=clamp(2.1*res/d,2.1,16.);
-  alpha=(chance<0.?1.:step(chance,windows))*lights*(.37+abs(chance)*.45)*exp(-d*density*(.00057+.008*smoothstep(-22.,24.,level-cameraPosition.y)));
+  alpha=step(cutaway,d)*(chance<0.?1.:step(chance,windows))*lights*(.37+abs(chance)*.45)*exp(-d*density*(.00057+.008*smoothstep(-22.,24.,level-cameraPosition.y)));
  }`,`varying float alpha;void main(){vec2 q=gl_PointCoord-.5;gl_FragColor=vec4(1.,.66,.29,alpha*exp(-dot(q,q)*9.)*(.95+.05*sin(clock*.67+gl_FragCoord.y)));}`,
  {transparent:true,depthWrite:false,blending:T.AdditiveBlending})));
 const plume=shader(`
@@ -6688,16 +7044,22 @@ for(let i=0;i<snow.length;i++)snow[i]=rand()*42;
 snowGeo.setAttribute('position',new T.BufferAttribute(snow,3));
 const flakes=new T.Points(snowGeo,shader(`
  uniform float res,flakeScale;
- varying float fade;
+ varying float fade,litSnow;
  void main(){
   vec4 mv=modelViewMatrix*vec4(position,1.);
   gl_Position=projectionMatrix*mv;
-  float d=max(1.,-mv.z);
+  float d=max(1.,-mv.z-cutaway);
+  vec3 delta=position-taxi;
+  float forward=dot(delta.xz,dir);
+  float lateral=abs(dot(delta.xz,vec2(-dir.y,dir.x)));
+  float radius=1.15+.24*max(0.,forward);
+  litSnow=smoothstep(2.,4.,forward)*(1.-smoothstep(10.,21.,forward))
+   *(1.-smoothstep(.25,1.,length(vec2(lateral,1.9*(delta.y-.75)))/radius));
   gl_PointSize=max(1.,flakeScale*clamp(res*.096/d,1.65,6.));
   fade=smoothstep(.8,4.,d)*(1.-smoothstep(21.,40.,d));
- }`,`varying float fade;void main(){
+ }`,`varying float fade,litSnow;void main(){
  float a=1.-smoothstep(.08,.5,length(gl_PointCoord-.5));
- gl_FragColor=vec4(.86,.91,.91,.73*a*fade);
+ gl_FragColor=vec4(mix(vec3(.86,.91,.91),vec3(1.,.87,.61),litSnow),(.59+.41*litSnow)*a*fade);
  }`,{transparent:true,depthWrite:false}));
 flakes.frustumCulled=false;scene.add(flakes);
 const tracks=heightsTracks(T,scene,shader,integrated?(x,z)=>{
@@ -6945,8 +7307,9 @@ if(typeof connectOak==="undefined")makeCity();
 
 </script>
 <script>
+setupCameraDesk(town.cinema,shift);
 function toggleControls(){
- if(!guide.visible)document.body.classList.toggle('controls')
+ if(!guide.visible&&!town.cinema.editing)document.body.classList.toggle('controls')
 }
 el('view').addEventListener('click',toggleControls);
 addEventListener('keydown',e=>{
