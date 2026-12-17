@@ -46,33 +46,27 @@ nav{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
  nav button{background:none;border:0;min-width:50px}
  #help[hidden]~#thumbs{display:block}
  #atlas{z-index:4}
- #thumbs .pad{--radius:46px;--travel:0;position:fixed;bottom:calc(env(safe-area-inset-bottom) + 12px);width:156px;height:156px;display:grid;place-items:center;touch-action:none;z-index:2;color:#f3d79d}
- #steering{left:calc(env(safe-area-inset-left) + 12px)}
- #pedal{right:calc(env(safe-area-inset-right) + 12px)}
- .pad *{pointer-events:none}
- .track{display:grid;place-items:center;position:relative;background:radial-gradient(#0a1216ad,#10191965);border:1px solid #ffeac478;box-shadow:inset 0 0 16px #080c0e66;border-radius:100%}
- #steering .track{width:136px;height:136px}
+ #joystick{--x:0;--y:0;position:fixed;bottom:calc(env(safe-area-inset-bottom) + 10px);left:calc(env(safe-area-inset-left) + 10px);width:164px;height:164px;display:grid;place-items:center;touch-action:none;z-index:2;color:#f3d79d}
+ #joystick *{pointer-events:none}
+ .track{width:148px;height:148px;display:grid;place-items:center;position:relative;background:radial-gradient(#0a1216ad,#10191965);border:1px solid #ffeac478;box-shadow:inset 0 0 16px #080c0e66;border-radius:50%}
  .track:before,.track:after{position:absolute;content:"";background:#ffdf9b78}
- #steering .track:before{width:94px;height:1px}
- #steering .track:after{width:1px;height:11px}
- #pedal .track{width:64px;height:146px;border-radius:40px}
- #pedal .track:before{height:84px;width:1px}
- #pedal .track:after{height:1px;width:44px}
+ .track:before{width:94px;height:1px}
+ .track:after{height:94px;width:1px}
  .knob{position:relative;z-index:1;width:48px;height:48px;border:1px solid #f4cf88bd;border-radius:50%;background:radial-gradient(circle,#d9ba8070 0 4px,#363935e8 5px 18px,#232828e0 19px);box-shadow:0 3px 9px #0008;transition:transform .12s}
- #steering .knob{transform:translateX(calc(var(--radius) * var(--travel)))}
- #pedal .knob{transform:translateY(calc(-1 * var(--radius) * var(--travel)))}
+ .knob{transform:translate(calc(48px * var(--x)),calc(48px * var(--y)))}
  .held .knob{transition:none;background:#dab474cd;box-shadow:0 0 16px #e3ab5244}
  .held.down .knob{background:#c26b4fde}
- .track b,.track i,#pedal:after{position:absolute;font:11px monospace;letter-spacing:1px;text-shadow:0 1px 3px #000}
- .track b{top:12px}
- .track i,#pedal:after{bottom:12px}
- #pedal:after{content:attr(data-mode);bottom:20px}
- #steering .track i{font-size:16px;letter-spacing:4px}
- @media(max-width:540px){#thumbs .pad{bottom:calc(env(safe-area-inset-bottom) + 60px)}#pedal{right:0}#steering{left:0}}
- @media(max-height:360px){#thumbs .pad{bottom:env(safe-area-inset-bottom)}}
+ .track b,.track i,#joystick:after{position:absolute;font:11px monospace;letter-spacing:1px;text-shadow:0 1px 3px #000}
+ .track b{top:10px}
+ #joystick:after{content:attr(data-mode);bottom:19px}
+ .track i{display:flex;justify-content:space-between;width:124px;font-size:18px}
+ .held .track b,.held .track i,.held:after{opacity:.35}
+ @media(max-width:570px){#joystick{bottom:calc(env(safe-area-inset-bottom) + 60px);left:0}}
+ @media(max-height:360px){#joystick{bottom:env(safe-area-inset-bottom)}}
+
 }
 </style></head><body>
-<canvas id="view"></canvas><output id="build" data-version="5a0a55b8"></output>
+<canvas id="view"></canvas><output id="build" data-version="077e87bd"></output>
 <div id="dash" hidden aria-hidden="true">
 <svg viewBox="0 0 1280 192" preserveAspectRatio="none">
  <defs>
@@ -93,11 +87,10 @@ nav{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 </svg></div>
 <div id="stops"><select id="district" aria-label="Visit location"><option value="">27 · Visit…</option></select><select id="quality" aria-label="Quality"><option>Low</option><option>Medium</option><option selected>High</option></select></div>
 <div id="sign" hidden></div>
-<section id="help"><b>CITY CAB CO. &nbsp; / &nbsp; 27</b><br>Laurel Drive · Facing downhill<br>Follow Oak Terrace to Grant Street for Union Station.<br><span class="keyboardHelp">Hold ↑ to accelerate. Steer with ← → and brake with ↓.<br>Release ↓ at a stop, then hold it again to reverse.<br>WASD works too. Space always brakes.</span><span class="touchHelp">Drag the left stick to steer.<br>Slide the right stick up for gas or down to brake.<br>At a stop, release and pull down again to reverse.</span><br><button id="start">Take the wheel<span class="keyboardHelp"> · Enter</span></button></section>
+<section id="help"><b>CITY CAB CO. &nbsp; / &nbsp; 27</b><br>Laurel Drive · Facing downhill<br>Follow Oak Terrace to Grant Street for Union Station.<br><span class="keyboardHelp">Hold ↑ to accelerate. Steer with ← → and brake with ↓.<br>Release ↓ at a stop, then hold it again to reverse.<br>WASD works too. Space always brakes.</span><span class="touchHelp">Push up to drive and angle left or right to steer.<br>Let go to coast. Pull down to brake.<br>At a stop, release and pull down again to reverse.</span><br><button id="start">Take the wheel<span class="keyboardHelp"> · Enter</span></button></section>
 <div id="curb" hidden></div>
 <div id="thumbs">
- <div class="pad" id="steering" role="group" aria-label="Steer left and right"><div class="track"><b>STEER</b><div class="knob"></div><i>‹ ›</i></div></div>
- <div class="pad" id="pedal" role="group" aria-label="Throttle, brake and reverse" data-mode="BRAKE"><div class="track"><b>GAS</b><div class="knob"></div></div></div>
+ <div id="joystick" role="group" aria-label="Drag up to drive, sideways to steer and down to brake or reverse" data-mode="BRAKE"><div class="track"><b>GAS</b><i>‹<span>›</span></i><div class="knob"></div></div></div>
 </div>
 <nav><button data-key="ArrowLeft">← <span>Left</span></button><button data-key="ArrowDown">Brake/Rev <span>↓</span></button><button data-key="ArrowUp">Gas <span>↑</span></button><button data-key="ArrowRight"><span>Right </span>→</button><button data-key="u">U-turn</button><button data-key="m">Map <span>M</span></button><button data-key="c">View <span>C</span></button></nav>
 <section id="atlas" hidden><div id="paper"></div><div id="tools">
@@ -4378,15 +4371,16 @@ function wharfWorks({shape,beam,lit,lamps,T,iron,snow,dots}){
 }
 
 </script>
-<script>// One pointer per axis. Keep the shared keyboard driver and its brake latch.
+<script>// One thumb owns both axes. Clamp the visual knob to the ring but allow
+// full throttle and full steering together when dragging past its edge.
 function thumbDrive(cab){
- const steering=el('steering'),pedal=el('pedal');
- const axes={steering:0,pedal:0},owners=new Map();
+ const pad=el('joystick');
+ let owner=null,cx,cy,steer=0,power=0;
  let keys=new Set();
  // motion.js converts the left and right readings to numbers before
  // subtracting them. Feed it a continuous wheel target on touch.
  const input={has(key){
-  const s=axes.steering,p=axes.pedal;
+  const s=steer,p=power;
   if(s&&key==='ArrowLeft')return Math.max(0,-s);
   if(s&&key==='ArrowRight')return Math.max(0,s);
   if(p<0&&key==='ArrowDown')return true;
@@ -4396,48 +4390,42 @@ function thumbDrive(cab){
  const {step,controls}=cab;
  cab.controls=k=>{keys=k;controls(input)};
  cab.step=(dt,k)=>{keys=k;step(dt,input)};
- function set(pad,v){
-  const amount=Math.max(-1,Math.min(1,v));
-  const a=Math.max(0,(Math.abs(amount)-.11)/.89);
-  const steer=pad===steering;
-  axes[pad.id]=Math.sign(amount)*(steer?a*(.35+.65*a):a);
-  pad.style.setProperty('--travel',amount);
-  pad.classList.toggle('down',!steer&&axes.pedal<0);
+ function axis(v,dead){
+  return Math.sign(v)*Math.max(0,Math.min(1,(Math.abs(v)-dead)/(1-dead)))
+ }
+ function set(x,y){
+  const s=axis(x,.15);
+  steer=s*(.35+.65*Math.abs(s));
+  power=axis(y,.16);
+  const scale=1/Math.max(1,Math.hypot(x,y));
+  pad.style.setProperty('--x',x*scale);
+  pad.style.setProperty('--y',-y*scale);
+  pad.classList.toggle('down',power<0);
   controls(input);
-  pedal.dataset.mode=cab.downMode==='reverse'?'REV':'BRAKE'
+  pad.dataset.mode=cab.downMode==='reverse'?'REV':'BRAKE'
  }
- function release(pad){
-  const id=owners.get(pad);
-  if(id===undefined)return;
-  owners.delete(pad);
+ function cancel(){
+  if(owner===null)return;
+  const id=owner;owner=null;
   if(pad.hasPointerCapture(id))pad.releasePointerCapture(id);
-  pad.classList.remove('held');
-  set(pad,0)
+  pad.classList.remove('held');set(0,0)
  }
- function cancel(){release(steering);release(pedal)}
- for(const pad of [steering,pedal]){
-  let center,radius;
-  const horizontal=pad===steering;
-  function move(e){
-   if(owners.get(pad)!==e.pointerId)return;
-   set(pad,(horizontal?e.clientX-center:center-e.clientY)/radius)
-  }
-  pad.addEventListener('pointerdown',e=>{
-   e.preventDefault();
-   if(owners.has(pad)||guide.visible)return;
-   const r=pad.getBoundingClientRect();
-   radius=parseFloat(getComputedStyle(pad).getPropertyValue('--radius'));
-   center=horizontal?r.left+r.width/2:r.top+r.height/2;
-   pad.setPointerCapture(e.pointerId);owners.set(pad,e.pointerId);
-   pad.classList.add('held');move(e)
-  });
-  pad.addEventListener('pointermove',move);
-  for(const type of ['pointerup','pointercancel','lostpointercapture'])
-   pad.addEventListener(type,e=>{if(e.pointerId===owners.get(pad))release(pad)});
-  // Suppress Safari's double-tap and long-press gestures on the pads only.
-  pad.addEventListener('touchstart',e=>e.preventDefault(),{passive:false});
-  pad.addEventListener('contextmenu',e=>e.preventDefault())
+ function move(e){
+  if(owner===e.pointerId)set((e.clientX-cx)/48,(cy-e.clientY)/48)
  }
+ pad.addEventListener('pointerdown',e=>{
+  e.preventDefault();
+  if(owner!==null||guide.visible)return;
+  const r=pad.getBoundingClientRect();
+  cx=r.left+r.width/2;cy=r.top+r.height/2;
+  pad.setPointerCapture(e.pointerId);owner=e.pointerId;
+  pad.classList.add('held');move(e)
+ });
+ pad.addEventListener('pointermove',move);
+ for(const type of ['pointerup','pointercancel','lostpointercapture'])
+  pad.addEventListener(type,e=>{if(e.pointerId===owner)cancel()});
+ pad.addEventListener('touchstart',e=>e.preventDefault(),{passive:false});
+ pad.addEventListener('contextmenu',e=>e.preventDefault());
  for(const type of ['blur','pagehide','resize','orientationchange'])addEventListener(type,cancel);
  document.addEventListener('visibilitychange',cancel);
  document.addEventListener('keydown',e=>{if(['Escape','F2','m','u'].includes(e.key))cancel()},true);
