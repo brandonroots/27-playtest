@@ -79,7 +79,7 @@ body:not(.controls) :is(nav,#stops,#build,#curb){display:none}
  body:not(.controls) .knob{width:25px;height:25px;box-shadow:none}
 }
 </style></head><body>
-<canvas id="view"></canvas><output id="build" data-version="dce91bfc"></output>
+<canvas id="view"></canvas><output id="build" data-version="fb1e8a75"></output>
 <div id="dash" hidden aria-hidden="true">
 <svg viewBox="0 0 1280 192" preserveAspectRatio="none">
  <defs>
@@ -4026,7 +4026,62 @@ const town=(()=>{
 })();
 
 </script>
-<script>// The street graph supplies pavement boundaries and signs, never a target turn.
+<script>// Static plan footprints. Each cell includes a cab radius of overlap so
+// the 120 Hz steering loop only needs one lookup, even at cell boundaries.
+function streetSolids(){
+ const cells=new Map(),walls=new Map();
+ const key=(x,z)=>Math.floor(x/16)*65536+Math.floor(z/16);
+ function add(kind,x,z,w,d,angle=0){
+  const c=Math.cos(angle),s=-Math.sin(angle),a=w/2,b=d/2;
+  const box={kind,x,z,c,s,a,b};
+  function index(grid,pad){
+   const u=Math.abs(c)*a+Math.abs(s)*b+pad,v=Math.abs(s)*a+Math.abs(c)*b+pad;
+   for(let i=Math.floor((x-u)/16);i<=Math.floor((x+u)/16);i++)
+    for(let j=Math.floor((z-v)/16);j<=Math.floor((z+v)/16);j++){
+     const k=i*65536+j;
+     if(!grid.has(k))grid.set(k,[]);
+     grid.get(k).push(box)
+    }
+  }
+  index(cells,3);
+  if(kind==='wall')index(walls,13)
+ }
+ function hit(x,z,yaw){
+  const near=cells.get(key(x,z));
+  if(!near)return;
+  const u=Math.cos(yaw),v=Math.sin(yaw);
+  // Separating axes of the taxi (including bumpers) and the obstacle.
+  for(const box of near){
+   const {c,s,a,b}=box,dx=x-box.x,dz=z-box.z;
+   const dot=Math.abs(c*u+s*v),cross=Math.abs(c*v-s*u);
+   if(Math.abs(dx*u+dz*v)>2.38+a*dot+b*cross||
+      Math.abs(dz*u-dx*v)>1.01+a*cross+b*dot||
+      Math.abs(dx*c+dz*s)>a+2.38*dot+1.01*cross||
+      Math.abs(dz*c-dx*s)>b+2.38*cross+1.01*dot)continue;
+   return box
+  }
+ }
+ // Clip the whole chase arm in each building's local axes. Leave space
+ // for the near plane and trim, even when the eye would pass right through.
+ function reach(x,z,dx,dz,length){
+  const near=walls.get(key(x,z));
+  if(!near)return length;
+  for(const {x:cx,z:cz,c,s,a,b} of near){
+   const u=x-cx,v=z-cz;
+   let lo=0,hi=length;
+   function clip(offset,axis,extent){
+    if(Math.abs(axis)<1e-8)return Math.abs(offset)<=extent;
+    const p=(-extent-offset)/axis,q=(extent-offset)/axis;
+    lo=Math.max(lo,Math.min(p,q));hi=Math.min(hi,Math.max(p,q));
+    return lo<=hi
+   }
+   if(clip(u*c+v*s,dx*c+dz*s,a+.72)&&clip(v*c-u*s,dz*c-dx*s,b+.72))length=lo
+  }
+  return length
+ }
+ return {add,hit,reach}
+}
+// The street graph supplies pavement boundaries and signs, never a target turn.
 function makeCab(town){
  const links=town.roads.map(r=>r.a.links.find(l=>l.road===r));
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -4098,6 +4153,9 @@ function makeCab(town){
    if(Math.abs(diff)<.18)heading+=diff*(1-Math.exp(-Math.abs(travel)*.32))
   }
   const px=x+travel*Math.cos(heading),pz=z+travel*Math.sin(heading);
+  // At 14 m/s a substep travels at most 12 cm. Reject both translation
+  // and rotation on impact, leaving the last clear pose free to reverse.
+  if(town.solids?.hit(px,pz,heading)){speed=wheel=bank=0;return}
   const road=nearest(px,pz);
   const pack=clamp(town.snowDepth??.18,0,1);
   const l=road.street,edge=limit(l.road);
@@ -4107,9 +4165,11 @@ function makeCab(town){
    const dot=l.dx*Math.cos(heading)+l.dz*Math.sin(heading);
    if(!l.road.bridge&&pack<.6&&Math.abs(dot)>.55&&road.along>0&&road.along<l.len){
     const side=Math.sign((pz-l.from.z)*l.dx-(px-l.from.x)*l.dz);
-    x=l.from.x+l.dx*road.along-side*l.dz*(edge-.08);
-    z=l.from.z+l.dz*road.along+side*l.dx*(edge-.08);
-    yaw=Math.atan2(l.dz*Math.sign(dot),l.dx*Math.sign(dot));
+    const sx=l.from.x+l.dx*road.along-side*l.dz*(edge-.08);
+    const sz=l.from.z+l.dz*road.along+side*l.dx*(edge-.08);
+    const tangent=Math.atan2(l.dz*Math.sign(dot),l.dx*Math.sign(dot));
+    if(town.solids?.hit(sx,sz,tangent)){speed=wheel=bank=0;return}
+    x=sx;z=sz;yaw=tangent;
     speed*=Math.abs(dot)*.92;wheel=bank=0;orient(road);return
    }
    bank=Math.sign(speed);grip=.46;speed=0;wheel=0;return
@@ -4218,6 +4278,7 @@ function downtown({shape,beam,lit,emit,dots,lamps,T,iron,snow,rand}){
  function frontage(x,z,side,w,depth,h,style){
   const wall=walls[style],light=0x4c4740;
   const box=(u,y,v,a,b,d,c)=>shape(x+u,y,z+side*v,a,b,d,c);
+  town.solids.add('wall',x,z+side*depth/2,w,depth);
   box(0,h/2,depth/2,w,h,depth,wall);
   box(0,h-.28,depth/2,w+.41,.65,depth+.7,iron);
   box(0,h+.1,depth/2,w+.34,.16,depth+.58,snow);
@@ -4299,6 +4360,7 @@ function downtown({shape,beam,lit,emit,dots,lamps,T,iron,snow,rand}){
     // the gap behind the theater, hotel and department store.
     const rear=back-side*10,mid=street+side*29;
     const height=p.name==='Belmont Hotel'?18:8;
+    town.solids.add('wall',p.x,(rear+mid)/2,26,Math.abs(rear-mid));
     shape(p.x,height/2,(rear+mid)/2,26,height,Math.abs(rear-mid),0x2a2221);
     shape(p.x,height,(rear+mid)/2,26.5,.25,Math.abs(rear-mid)+.51,snow);
     for(const u of [-8,0,8]){
@@ -4314,6 +4376,7 @@ function downtown({shape,beam,lit,emit,dots,lamps,T,iron,snow,rand}){
  for(const z of [-84,60]){
   for(let x=-178;x<200;x+=40){
    if(Math.abs(x)<14)continue;
+   town.solids.add('post',x,z-6.19,.19,.19);
    shape(x,3.97,z-6.19,.19,8.12,.19,iron);
    shape(x,7.51,z-6.19,.13,.13,1.77,iron);
    if(x<155)for(const off of [-.68,.68]){
@@ -4350,6 +4413,7 @@ function wharfWorks({shape,beam,lit,lamps,T,iron,snow,dots}){
   function box(u,y,v,a,b,e,col){
    shape(x+c*u+s*v,y,z-s*u+c*v,a,b,e,col,angle)
   }
+  town.solids.add('wall',x,z,w,d,angle);
   box(0,h*.5,0,w,h,d,0x292524);
   box(0,h,0,w+.75,.65,d+.75,iron);
   box(0,h+.37,0,w+.62,.13,d+.62,snow);
@@ -4921,7 +4985,7 @@ function lampWeights(eye,lamps,slots){
 
 </script>
 <script>// One 24 m frontage per lot. Driveway centres match the snow cutouts in study.js.
-function heightsHomes({allow=()=>true,gradeYard,room,emit,lots,shape,lit,gathering,glaze,rand,road,ground,surface,branch,start}){
+function heightsHomes({solids,allow=()=>true,gradeYard,room,emit,lots,shape,lit,gathering,glaze,rand,road,ground,surface,branch,start}){
  const walls=[0x272622,0x292221,0x202827,0x272926];
  for(let t=52;t<=484;t+=24)for(const side of [-1,1]){
   const z=start+t+(side>0?10:0),drive=z+6;
@@ -4934,6 +4998,7 @@ function heightsHomes({allow=()=>true,gradeYard,room,emit,lots,shape,lit,gatheri
    [x,y,z,side*(h>roof+.4?roof+2.21:roof)]);
   const roof=style===1?4.25:3.15+rand()*.34;
   // Raised slab, recessed picture windows, deep fascias and a masonry chimney.
+  solids?.add('wall',x+22*side,z-2,11,12);
   house(22,-2,-2,11,4,12,0x1a1c1b);
 
   house(22,roof,-2,13.3,.4,13.8,0x111616);
@@ -5010,6 +5075,7 @@ function heightsHomes({allow=()=>true,gradeYard,room,emit,lots,shape,lit,gatheri
   const px=road(drive),base=ground(drive);
   const bay=(a,h,b,w,r,d,col)=>shape(px+side*(a+setback),base+h,drive+b,w,r,d,col,0,'box',0,
    a>12?[px+side*setback,base,drive,side*2.98,1]:null);
+  solids?.add('wall',px+side*(21+setback),drive,11,5.9);
   bay(21,2.98,0,11,.28,5.9,0x161b1c);
   bay(21,3.16,0,11,.1,5.9,0x414846);
   for(const j of [-1,1])bay(16.2,1,j*2.52,.14,4,.14,0x1b1e1d);
@@ -5042,6 +5108,7 @@ function heightsHomes({allow=()=>true,gradeYard,room,emit,lots,shape,lit,gatheri
    }
    const glass=length*(wagon?.735:variant===3?.58:.64),high=wagon?.47:variant===3?.32:.393;
    const mid=wagon?-.31:-.14,capX=mid+glass*(wagon?-.06:.035),capW=glass*(wagon?.82:.61);
+   solids?.add('car',px+side*offset,drive+.205*Math.sin(angle),length,width);
    car(0,.205,0,length,.59,width,paint,'body');
    car(mid,.76,0,glass,high,width*.93,0x141b1d,wagon?'wagon':'sedan');
    car(capX,.745+high,0,capW,.055,width*.76,paint,'cap');
@@ -5148,6 +5215,7 @@ function buildRail({T,shape,beam,iron,lit,lamps,dots,clear}){
    shape(x,y+8.84,z,.62,.09,.62,lit(52));lamps.push(new T.Vector3(x,y+8.79,z));
    for(const s of [-1,1]){
     const u=x+s*7.19;
+    town.solids.add('post',u,z,.57,.61);
     shape(u,y+4.65,z,.57,9.6,.61,iron);
     beam([u,y+7,z],[u-2.5*s,y+9.45,z],.35);
     if(z===392)continue;
@@ -5312,6 +5380,7 @@ function buildDistricts({T,U,scene,person,shader,ground,shape,branch,emit,lit,la
    const x=a.x+s*dx-side*dz*reach,z=a.z+s*dz+side*dx*reach,y=ground(z)+riverfront.lift(x,z);
    const u=x+side*dz*2,v=z-side*dx*2;
    if(r.name!=='Mill Bridge'){
+    town.solids.add('post',x,z,.16,.16);
     shape(x,y+h/2,z,.16,h,.16,iron);beam([x,y+h,z],[u,y+h,v],.16);
     shape(u,y+h-.14,v,1,1,1,iron,0,'shade');
     shape(u,y+h-.33,v,.63,.08,.63,lit(78));lamps.push(new T.Vector3(u,y+h-.36,v));
@@ -5384,6 +5453,7 @@ function buildDistricts({T,U,scene,person,shader,ground,shape,branch,emit,lit,la
   if(riverfront.lines.some(line=>line.path.some(([u,v])=>Math.abs(x-u)<w/2+4&&Math.abs(z-v)<d/2+3.4)))return;
   if(x< -400&&!clear(x,z,Math.hypot(w,d)/2+11))return;
   const y=ground(z),wall=[0x1a2021,0x202426,0x262323,0x191e20][Math.floor(rand()*4)];
+  town.solids.add('wall',x,z,w,d);
   shape(x,y+h/2-2,z,w,h+4,d,wall);
   shape(x,y+h,z,w+.6,.36,d+.6,iron);
   shape(x,y+h+.22,z,w+.44,.1,d+.44,snow);
@@ -5433,6 +5503,7 @@ function buildDistricts({T,U,scene,person,shader,ground,shape,branch,emit,lit,la
  }
  for(const x of [-315,-248,121,238,305,545]){
   const z=x<0?478:520;
+  town.solids.add('wall',x,z,55,40);
   shape(x,10,z,55,22,40,brick);
   for(let i=0;i<3;i++){
    const u=x-16+i*13,h=44+rand()*26;
@@ -5449,6 +5520,7 @@ function buildDistricts({T,U,scene,person,shader,ground,shape,branch,emit,lit,la
  // Parallel parking with snow caps and tire contact on the carriageway.
  function parked(x,z,angle=0){
   const sedan=rand()>.32,len=sedan?4.95:5.26;
+  town.solids.add('car',x,z,len,1.99,angle);
   shape(x,.42,z,len,.68,1.96,rand()>.6?0x182022:0x15181b,angle,'body');
   shape(x,1,z,3.1,.51,1.84,0x10171b,angle,sedan?'sedan':'wagon');
   shape(x,1.49,z,sedan?1.91:2.52,.085,1.38,0x454d4f,angle,'drift');
@@ -5481,6 +5553,7 @@ function buildDistricts({T,U,scene,person,shader,ground,shape,branch,emit,lit,la
    const x=r.a.x+dx*t-dz*side*23,z=r.a.z+dz*t+dx*side*23;
    if(!clear(x,z,20)||Math.abs(x-210)<50||Object.values(places).some(p=>Math.hypot(x-p.x,z-p.z)<36))continue;
    const y=ground(z),h=3.7+rand()*1.4;
+   town.solids.add('wall',x,z,17,10,angle);
    shape(x,y+h/2-2,z,17,h+4,10,brick,angle);
    shape(x,y+h,z,19,.39,12,iron,angle);
    shape(x,y+h+.23,z,18.96,.11,11.91,snow,angle);
@@ -5513,11 +5586,13 @@ function buildDistricts({T,U,scene,person,shader,ground,shape,branch,emit,lit,la
   const h=station?17:diner?4:palace?13:name==='Belmont Hotel'?32:name==='Memorial Hospital'?23:name==='Laurel House'?4:9;
   const box=(u,v,t,width,height,depth,color,type)=>shape(x+u,y+t,facade+side*v,width,height,depth,color,0,type);
   if(gate){
+   town.solids.add('wall',x,facade+side*17,w+9,16);
    box(0,17,7,w+9,14,16,brick);
    for(let j=-17;j<=17;j+=2)box(j,8.8,10,1.34,2,.14,rand()<.25?lit(12):iron);
    for(let i=-58;i<31;i++)box(i*.28,0,1.68,.084,3.4,.1,iron);
    for(const j of [.38,3.2])box(-4,0,j,25,.12,.14,iron);
    for(const j of [-16,-8,0,8])box(j,0,1.92,.5,3.86,.5,brick);
+   town.solids.add('wall',x+11,facade+side,6,5);
    box(11,1,1.85,6,3.78,5,brick);
    box(11,1,3.83,7,.25,6,iron);
    box(11,-1.55,2.06,4.78,1.72,.11,lit(32));
@@ -5527,6 +5602,7 @@ function buildDistricts({T,U,scene,person,shader,ground,shape,branch,emit,lit,la
    for(let i=-8;i<=8;i++)box(i*.76,-.14,4.09,.08,.09,.12,lit(60))
   }else{
   // Recess the shop floor so figures pass behind the mullions as the cab moves.
+  town.solids.add('wall',x,facade+side*8,w,16);
   if(station)box(0,8,h/2-2.2,w,h+4,16,brick);
   else{
    box(0,9.25,h/2-2.2,w,h+4,13.5,brick);
@@ -5653,7 +5729,7 @@ function cityCamera({T,train,scene,view,renderer,airPass,ground,U,tracks,cab,tai
  const defaults={level:37,density:.8,scatter:.72,beams:1.27,bloom:.08,focus:22,aperture:0,softness:.22,shadows:.72,interior:1.31,roomHaze:2,lights:2,windows:.58};
  for(const [k,v] of Object.entries(defaults))U[k].value=v;
  roomHalo.opacity=defaults.interior;
- let quality,weather,last;
+ let quality,weather,last,arm=11.8;
  const stats=el('build');
  let frames=0,since=performance.now();
  const mobile=matchMedia('(pointer:coarse)').matches;
@@ -5696,11 +5772,16 @@ function cityCamera({T,train,scene,view,renderer,airPass,ground,U,tracks,cab,tai
   // Avoid the extreme wide angle of fitting the landscape shot into portrait.
   const framing=inside||p.shot?1.08/view.aspect:Math.min(.62,1.08/view.aspect);
   view.fov=Math.max(inside?49:34,Math.atan(framing)*360/Math.PI);view.updateProjectionMatrix();
-  const back=inside?0:11.8,bz=z-back*dz;
+  // Pull in immediately at a wall and ease back out once the corner clears.
+  const clearance=town.solids.reach(x,z,-dx,-dz,11.8);
+  arm=Math.abs(speed)>3||inside||p.shot?clearance:
+   Math.min(clearance,arm+(11.8-arm)*(1-Math.exp(-dt*3.8)));
+  const back=inside?0:arm,bz=z-back*dz;
   view.position.set(x-back*dx,inside?y+1.38:Math.max(deck(x-back*dx,bz)+2.62,y-grade*dz*back+2.46),bz);
   // Frame the rear tyres near the bottom even as the grade changes.
   const rearHeight=y-grade*dz*2.35;
-  const pitch=Math.atan2(view.position.y-rearHeight,back-2.35)-Math.atan(Math.min(.38,.81*Math.tan(view.fov*Math.PI/360)));
+  // Keep the road visible over the roof when there is very little room.
+  const pitch=Math.atan2(view.position.y-rearHeight,Math.max(4.1,back-2.35))-Math.atan(Math.min(.38,.81*Math.tan(view.fov*Math.PI/360)));
   const aim=inside?y+1.06+grade*dz*9:view.position.y-(back+9)*Math.tan(pitch);
   view.lookAt(x+dx*9,aim,z+dz*9);
   if(!inside&&p.pan){
@@ -5735,6 +5816,7 @@ function cityCamera({T,train,scene,view,renderer,airPass,ground,U,tracks,cab,tai
 <script>// Bellhaven coordinates: east +X, downhill toward the river +Z.
 function makeCity(){
 const integrated=typeof connectOak==="function";
+const obstacles=integrated?(town.solids=streetSolids()):null;
 const T=THREE,$=id=>document.getElementById(id),scene=new T.Scene();
 const view=new T.PerspectiveCamera(26,2.39,.18,3400);
 const renderer=new T.WebGLRenderer({canvas:$(integrated?'view':'frame'),antialias:true});
@@ -6225,6 +6307,7 @@ function gathering(cx,cy,cz,scale,side,lot){
 }
 // Overlook living room. The mullions, people and back wall occupy different planes.
 const lamps=[],panes=[];
+obstacles?.add('wall',hx,hz,13.6,6);
 function emit(x,y,z,nx,nz,w,h,count){
  panes.push({center:new T.Vector4(x,y,z,w*.5),axis:new T.Vector4(nx,nz,h*.5,count)})
 }
@@ -6269,7 +6352,7 @@ shape(hx+.65,hy+1.85,hz+2.72,1.65,.93,.08,room(0xa26d49));
 glaze(hx,hy+1.46,hz-3,13.6,2.92,Math.PI);
 
 gathering(hx-2.19,hy+.05,hz-1.76,1.34,1,0);
-heightsHomes({allow:z=>!integrated||(Math.abs(z-f.z)>23&&z<n3.z-19),gradeYard,room,emit,lots,shape,lit,gathering,glaze,rand,road,ground,surface,branch,start:c.z});
+heightsHomes({solids:obstacles,allow:z=>!integrated||(Math.abs(z-f.z)>23&&z<n3.z-19),gradeYard,room,emit,lots,shape,lit,gathering,glaze,rand,road,ground,surface,branch,start:c.z});
 const geo=new T.BufferGeometry();
 geo.setAttribute('clearWidth',new T.Float32BufferAttribute(widths,1));
 geo.setAttribute('driftLight',new T.Float32BufferAttribute(driftLight,1));
@@ -6340,6 +6423,7 @@ for(let i=0;i<14;i++){
  if(offset>=1&&offset<=9)z+=(offset<5?0:10)-offset;
  if(integrated&&(Math.abs(z-f.z)<14||z>n3.z-14)){U.posts.value.push(new T.Vector2(9000,9000));continue}
  const x=road(z)+side*7.4,y=ground(z),u=x-side*2;
+ obstacles?.add('post',x,z,.16,.16);
  shape(x,y+4.5,z,.16,9,.16,iron);
  shape(x-side,y+9,z,2.2,.2,.18,iron);
  shape(u,y+8.87,z,1,1,1,iron,0,'shade');
