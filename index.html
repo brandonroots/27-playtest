@@ -79,7 +79,7 @@ body:not(.controls) :is(nav,#stops,#build,#curb){display:none}
  body:not(.controls) .knob{width:25px;height:25px;box-shadow:none}
 }
 </style></head><body>
-<canvas id="view"></canvas><output id="build" data-version="fb1e8a75"></output>
+<canvas id="view"></canvas><output id="build" data-version="c734c273"></output>
 <div id="dash" hidden aria-hidden="true">
 <svg viewBox="0 0 1280 192" preserveAspectRatio="none">
  <defs>
@@ -4093,8 +4093,9 @@ function makeCab(town){
   const p=town.places[name];
   link=p.link;
   yaw=Math.atan2(link.dz,link.dx);
-  x=link.from.x+link.dx*link.len*p.t-link.dz*2.6;
-  z=link.from.z+link.dz*link.len*p.t+link.dx*2.6;
+  const lane=p.lane??2.6;
+  x=link.from.x+link.dx*link.len*p.t-link.dz*lane;
+  z=link.from.z+link.dz*link.len*p.t+link.dx*lane;
   bank=0;depth=0;grip=1;stop()
  }
  function stop(){speed=wheel=spin=0}
@@ -4563,7 +4564,15 @@ const cityCab=makeCab;
 makeCab=function(graph){
  const cab=cityCab(graph),distance=cab.remaining;
  cab.remaining=()=>distance()+(cab.link.extra||0);
+ // Composed stops use the same street graph and cab as normal driving.
+ const studies={
+  '01 · Star Diner':['k3','k2',.58,-6.1,[[73,1.14,109],[72,7.5,132],52,'market']],
+  '02 · Main Street':['m2','m1',.072,2.6,[[-14.4,1.46,-2.6],[-48,2.02,-9.3],36,'dash']],
+  '03 · The Heights':['oak3','oak4',0,.15,[[225.2,60.4,-525.5],[220.7,59.65,-484],29]],
+  '04 · Union Station':['v4','v3',.55,2.6,[[338,1.17,225.6],[300,10.6,211],38]]
+ };
  const sites={
+  ...studies,
   'The Heights':['c','oak1',0], 'Downtown descent':['f','oak66',0],
   'Press Alley':['press1','press2',.18], 'Stage Lane':['stage3','stage2',.15],
   'Wharf Road':['wharf28','wharf29',.5], 'West junction':['wharf41','wharf40',.5],
@@ -4586,6 +4595,8 @@ makeCab=function(graph){
    'view/Station forecourt':[[342,2.15,229],[301,6.15,208]],
    'view/Market elevated':[[35,2.23,109],[46,5.2,136]]
   };
+  const study=studies[name.slice(5)];
+  if(study)shots[name]=study[4];
   scene=shots[name]&&{...pose(),shot:shots[name]};
   const target={'Main Street':'Hale’s','The Flats':'Bellhaven Mill'}[name.slice(5)]||name.slice(5);
   preview=name.startsWith('view/')&&graph.places[target]?{...pose(),target:graph.places[target]}:null
@@ -4604,15 +4615,27 @@ makeCab=function(graph){
   return p
  };
  const menu=el('district');
+ function visit(name){
+  if(!el('dash').hidden&&cab.pose().shot?.[3]!=='dash')document.querySelector('[data-key=c]').click();
+  document.body.classList.remove('controls');
+  el('start').click();cab.jump(name);menu.selectedIndex=0;menu.blur()
+ }
  for(const [name,[a,b,t]] of Object.entries(sites)){
   const link=graph.nodes[a].links.find(l=>l.to===graph.nodes[b]);
-  Object.defineProperty(graph.places,'view/'+name,{value:{link,t}});
+  Object.defineProperty(graph.places,'view/'+name,{value:{link,t,lane:studies[name]?.[3]}});
   menu.add(new Option(name,'view/'+name))
  }
  menu.onchange=()=>{
-  if(menu.value){el('start').click();cab.jump(menu.value);menu.selectedIndex=0;menu.blur()}
+  if(menu.value)visit(menu.value)
  };
- cab.jump('view/The Heights');
+ if(typeof window!=='undefined')window.addEventListener('keydown',e=>{
+  if(e.repeat||e.ctrlKey||e.metaKey||e.altKey||guide.visible||e.target.tagName==='SELECT')return;
+  if(/^[1-4]$/.test(e.key)){
+   visit('view/'+Object.keys(studies)[Number(e.key)-1])
+  }
+ });
+ const initial=typeof window==='undefined'?null:new URLSearchParams(location.search).get('scene');
+ cab.jump('view/'+(/^[1-4]$/.test(initial)?Object.keys(studies)[Number(initial)-1]:'The Heights'));
  if(typeof thumbDrive==="function"&&matchMedia("(pointer:coarse)").matches)thumbDrive(cab);
  return cab
 };
@@ -4774,7 +4797,7 @@ function heightsAir(T,renderer,view,U,lamps,panes,roomScene){
     uniform vec3 taxi;uniform vec4 street[24];uniform int streetCount;
     uniform vec4 glass[32],facing[32];
     uniform int paneCount;
-    uniform float clock,scatter,density,level,interior,lights,beams,bloom,pitch,steps,focus,aperture,softness;
+    uniform float cityNight,clock,scatter,density,level,interior,lights,beams,bloom,pitch,steps,focus,aperture,softness;
     float sq(float x){return x*x;}
     float hash(vec2 p){return fract(52.982*fract(dot(p,vec2(.06711,.00584))));}
     vec3 rayAt(){return mat3(pose)*(rays*vec4(v*2.-1.,1.,1.)).xyz;}
@@ -4854,19 +4877,22 @@ function heightsAir(T,renderer,view,U,lamps,panes,roomScene){
     if(disc<=0.)continue;
     float chord=sqrt(disc/planarSq),lo=max(0.,t-chord),hi=min(d,t+chord);
     if(hi<=lo)continue;
+    bool canopy=cityNight>.5&&street[i].y<3.5;
     float sum=0.,stepLen=(hi-lo)/12.;
     for(int j=0;j<12;j++){
      vec3 hit=ray*(lo+(float(j)+jitter)*stepLen)-src;
      float h=-hit.y;
      if(h<-.5||h>10.)continue;
-     float r=.18+.4*max(h,0.);
+     if(canopy&&street[i].z>200.)hit.xz+=vec2(.73,-.32)*h;
+     float r=.18+(canopy?.51:.4)*max(h,0.);
      float a=length(hit.xz)/r;
      vec3 p=hit+src+eye;
      float eddy=.77+.19*sin(p.x*1.23+p.z*.75-clock*.52)+.13*sin(p.y*2.1+p.x*.65+clock*.38);
      float cone=exp(-1.48*a*a)*smoothstep(-.09,.26,h)*exp(-.29*max(h,0.));
      sum+=stepLen*eddy*(.59*cone+.31*exp(-length(hit)*1.85));
     }
-    cones+=sum*(street[i].y<4.?1.85:1.)*exp(-.016*length(src))*street[i].w;
+    if(canopy)warm+=sum*(street[i].z>200.?1.75:.68)*exp(-.01*length(src))*street[i].w;
+    else cones+=sum*(street[i].y<4.?1.85:1.)*exp(-.016*length(src))*street[i].w;
    }
    gl_FragColor=vec4(vec2(warm,cones*sqrt(lights))*scatter*beams*min(density*1.15,1.5),mist,1.);
   }`);
@@ -4880,6 +4906,7 @@ function heightsAir(T,renderer,view,U,lamps,panes,roomScene){
    float fog=1.-exp(-density*(vol.b+.004*min(80.,max(0.,d-30.))));
    vec3 tint=mix(vec3(.13,.167,.176),vec3(.284,.323,.321),smoothstep(18.,95.,d));
    vec3 col=mix(raw*.84,tint,fog*.78);
+   col+=cityNight*vec3(.048,.052,.052)*smoothstep(20.,125.,d);
    // Backlight the industrial waterfront with a broad, world-anchored glow.
    vec3 ray=normalize(rayAt()),eye=pose[3].xyz;
    if(ray.z>.25&&d>300.){
@@ -4889,8 +4916,9 @@ function heightsAir(T,renderer,view,U,lamps,panes,roomScene){
     float veil=exp(-sq((q.x-65.)/710.)-sq((q.y-75.)/198.));
     float behind=smoothstep(485.,573.,eye.z+d*rayAt().z);
     float glow=(.42*core+.36*veil)*(.14+.86*behind);
-    col+=vec3(.118,.094,.056)*glow*scatter*lights*min(1.,density*1.6);
+    col+=vec3(.118,.094,.056)*(1.+.39*cityNight)*glow*scatter*lights*min(1.,density*1.6);
    }
+   // Amber bounce from low fixtures, blue-grey skylight in the shadows.
    col+=vol.r*vec3(1.,.766,.529)+vol.g*vec3(.98,.915,.765);
    gl_FragColor=vec4(col,1.);
   }`);
@@ -4924,7 +4952,7 @@ function heightsAir(T,renderer,view,U,lamps,panes,roomScene){
    vec3 soft=tent(softTex),halo=tent(wide);
    c=mix(c,soft,softness)+(.4*soft*soft+.38*halo*halo)*bloom;
    c=max(c-.026,0.);
-   c*=1.-.56*smoothstep(.17,.72,length(v-.5));
+   c*=1.-(.56-.21*cityNight)*smoothstep(.17,.72,length(v-.5));
    c+=(hash(gl_FragCoord.xy+floor(clock*16.))-.5)*.012;
    gl_FragColor=vec4(c,1.);
   }`);
@@ -5300,7 +5328,7 @@ function buildRail({T,shape,beam,iron,lit,lamps,dots,clear}){
    }
   }
  }
- train(-19,161,7,true);train(260,168,6,true);train(286,182,5,true);
+ train(260,168,6,true);train(286,182,5,true);
  train(337,477,6,false);train(351,491,5,false);
  // Marker lamps on pier caps give the steel crossing a legible rhythm.
  for(const [x,z] of lines.find(l=>l.name==='Mill cutoff').path){
@@ -5311,7 +5339,7 @@ function buildRail({T,shape,beam,iron,lit,lamps,dots,clear}){
   }
  }
  return ()=>{
-  train(0,242,7,true);
+  train(0,242,7,true);train(202,161,7,true);
   shape(108,16.1,242,2.58,2.38,3.24,iron);
   shape(109.34,16.51,242,.18,.49,.49,lit(85))
  }
@@ -5379,7 +5407,7 @@ function buildDistricts({T,U,scene,person,shader,ground,shape,branch,emit,lit,la
    const reach=urban?9.82:alley?5.84:7.56,h=alley?5.6:8.92;
    const x=a.x+s*dx-side*dz*reach,z=a.z+s*dz+side*dx*reach,y=ground(z)+riverfront.lift(x,z);
    const u=x+side*dz*2,v=z-side*dx*2;
-   if(r.name!=='Mill Bridge'){
+   if(r.name!=='Mill Bridge'&&!(z>129&&z<131&&x>46&&x<90)&&!(z>228&&z<231&&x>260&&x<375)){
     town.solids.add('post',x,z,.16,.16);
     shape(x,y+h/2,z,.16,h,.16,iron);beam([x,y+h,z],[u,y+h,v],.16);
     shape(u,y+h-.14,v,1,1,1,iron,0,'shade');
@@ -5392,6 +5420,7 @@ function buildDistricts({T,U,scene,person,shader,ground,shape,branch,emit,lit,la
   if(urban){
    for(const side of [-1,1])for(let t=20;t<len-16;t+=9.5){
     const x=a.x+t*dx-side*dz*8.16,z=a.z+t*dz+side*dx*8.16;
+    if((x> -40&&x< -8&&z<0&&z> -10)||(x>51&&x<100&&Math.abs(z-120)<11)||(x>275&&x<350&&Math.abs(z-220)<11))continue;
     if((z>104&&z<117&&x>15&&x<63)||z< -168||Math.sin(t*28.6+side*12+a.x*11+a.z*6)<.31)continue;
     if(Object.values(places).some(p=>Math.hypot(p.x-x,p.z-z)<23))continue;
     if(roads.some(other=>{
@@ -5436,7 +5465,28 @@ function buildDistricts({T,U,scene,person,shader,ground,shape,branch,emit,lit,la
     float stripe=(1.-smoothstep(.028,.07,abs(abs(st.x)-6.87)))*step(.26,fract(st.y*6.));
     col+=verge*(.064*stripe+.026*smoothstep(6.83,7.,abs(st.x)));
    }
+   // Mirror the nearest lit bays across the wet road. Rough slush
+   // breaks the vertical reflection into short horizontal streaks.
+   vec2 eye=cameraPosition.xz;
+   float height=max(cameraPosition.y,.4);
+   vec2 reflected=p.xz+(p.xz-eye)*(2.7/height);
+   vec3 strip=abs(p.z-120.)<12.?vec3(56.,132.,13.):
+              abs(p.z)<12.?vec3(-42.,-12.,15.):vec3(310.,208.,22.);
+   if(abs(p.z-strip.y)<24.&&abs(p.x-strip.x)<64.){
+    float u=(strip.y-eye.y)/(p.z-eye.y+.0001);
+    float bay=eye.x+(p.x-eye.x)*u-strip.x;
+    float pitch=strip.x>200.?8.:4.;
+    float broken=fract(sin(dot(floor(p.xz*vec2(4.,41.)),vec2(23.1,74.7)))*2389.);
+    float shine=exp(-sq((fract(bay/pitch)-.5)*5.))*exp(-abs(reflected.y-strip.y)*.09);
+    col+=vec3(.39,.246,.118)*shine*(.22+.78*broken)*(1.-pack)*step(1.,u)*(1.-smoothstep(strip.z,strip.z+2.,abs(bay)));
+   }
    col*=1.-.18*curb*step(.97,fract(st.y*21.));
+  }
+  // Pools at the boarding platform, kept on the ground beneath the beams.
+  if(abs(p.x-310.)<24.&&abs(p.z-212.)<6.){
+   float dx=abs(p.x-310.);
+   float bay=min(abs(dx-16.),min(abs(dx-4.),abs(dx-8.)));
+   col+=vec3(.45,.284,.12)*exp(-sq(bay/1.74)-sq((p.z-212.)/2.1))*(.83+.24*grit);
   }
   col+=vec3(.43,.32,.19)*lamp*(.72+curb*.58+grit*.29);
   col+=vec3(.14,.027,.008)*exp(-sq((abs(s)-.69)/.28)-sq((f+3.)/2.))*smoothstep(1.9,2.5,-f);
@@ -5576,6 +5626,25 @@ function buildDistricts({T,U,scene,person,shader,ground,shape,branch,emit,lit,la
  // Eight-point wire stars and a pair of bundled-up shoppers.
  for(let x=-355;x<400;x+=100)for(const k of [-1,1])
   beam([x,6.21,-k*.39],[x,6.99,k*.39],.055,lit(72));
+ // Hanging signal on Main and a short string of bulbs over Market.
+ for(const x of [-53,47]){
+  beam([x,7.5,-11],[x,6.65,-3],.041);beam([x,6.65,-3],[x,7.5,11],.041);
+  shape(x,5.98,-3,.42,1.39,.57,iron);
+  for(const s of [-1,1])for(let j=0;j<3;j++)
+   shape(x+s*.221,6.4-j*.42,-3,.092,.32,.32,j?0x252221:0xff3924,0,'head')
+ }
+ for(let i=0;i<20;i++){
+  const point=k=>[63+k*1.3,6.26+.014*(k-10)**2,130];
+  beam(point(i),point(i+1),.032);
+  if(i>4&&i<15)shape(...point(i),.082,.12,.082,lit(54))
+ }
+ function lamp(x,z,reach){
+  town.solids.add('post',x,z,.16,.16);
+  shape(x,3.48,z,.16,6.96,.16,iron);shape(x+reach/2,6.88,z,Math.abs(reach),.14,.14,iron);
+  shape(x+reach,6.71,z,1,1,1,iron,0,'shade');shape(x+reach,6.52,z,.63,.08,.63,lit(93));
+  lamps.push(new T.Vector3(x+reach,6.48,z))
+ }
+ lamp(91,130,-1.68);lamp(-37,-9.85,1.65);
  // All addresses in the guide have a unique facade. Local positive v
  // points from the front window back into the property.
  for(const p of Object.values(places)){
@@ -5583,7 +5652,7 @@ function buildDistricts({T,U,scene,person,shader,ground,shape,branch,emit,lit,la
   const diner=name==='Star Diner',station=name==='Union Station',palace=name==='Palace Theatre';
   const gate=name==='Bellhaven Mill'||name==='Freight Yard';
   const w=station?44:diner?25:name==='Cab Stand'?16:29;
-  const h=station?17:diner?4:palace?13:name==='Belmont Hotel'?32:name==='Memorial Hospital'?23:name==='Laurel House'?4:9;
+  const h=name==='Hale’s'?16:station?17:diner?4:palace?13:name==='Belmont Hotel'?32:name==='Memorial Hospital'?23:name==='Laurel House'?4:9;
   const box=(u,v,t,width,height,depth,color,type)=>shape(x+u,y+t,facade+side*v,width,height,depth,color,0,type);
   if(gate){
    town.solids.add('wall',x,facade+side*17,w+9,16);
@@ -5614,20 +5683,30 @@ function buildDistricts({T,U,scene,person,shader,ground,shape,branch,emit,lit,la
   box(0,-1.2,3.65,w+1,.44,3.8,iron);
   box(0,-1.2,3.92,w+1,.1,3.76,snow);
   for(let i=-w/2+2;i<=w/2-1.9;i+=4){
-   box(i,station?-.12:2.38,1.85,3.86,2.83,.14,station?0x181b1a:lit(19+rand()*14));
+   const shop=name==='Hale’s';
+   box(i,station?-.12:2.38,1.85,3.86,2.83,.14,station?0x181b1a:lit((shop?31:19)+rand()*14));
+   if(shop){
+    box(i,1.5,2.98,3.94,.11,.79,lit(36));
+    box(i,.26,.43,3.92,.19,.72,0x211e1b)
+   }
    box(i,-2.33,3.38,.46,.12,.51,lit(56));
    if(!station&&rand()<.6)person(x+i,y+.36,facade+side*1.22,1.53+rand()*.25,Math.round(i+w),true);
-   for(let j=6;!station&&j<h-1;j+=3.7)box(i,-.1,j,1.64,2,.12,rand()<.5?lit(18):iron)
+   for(let j=shop?8:6;!station&&j<h-1;j+=3.7)box(i,-.1,j,1.64,2,.12,rand()<.5?lit(18):iron)
   }
   if(station){
    for(const u of [-12,0,12]){
     box(u,-.59,1.68,4,3.34,.48,iron);
-    for(const j of [-1,1])box(u+j,-.89,1.88,1.77,2.5,.11,lit(11));
-    emit(x+u,y+2.17,facade-side*.99,0,-side,4,2.42,2)
+    for(const j of [-1,1])box(u+j,-.89,1.88,1.77,2.5,.11,0x352e28);
+    emit(x+u,y+2.17,facade-side*.99,0,-side,2.8,1.02,2)
    }
   }else emit(x,y+1.86,facade-side*.3,0,-side,w,2.85,Math.round(w/4));
   for(let i=-w/2;i<=w/2;i+=4)box(i,-.33,1.81,.13,3.62,.22,iron);
   if(diner){
+   for(const u of [-12,12]){
+    box(u,.34,.54,3.1,1.09,3.08,iron,'tank');
+    for(const t of [1.03,3.34,3.53])box(u,.34,t,3.2,.078,3.18,0x645844,'tank')
+   }
+   for(const u of [-8,-4,0,4,8])box(u,.56,1.34,.084,.35,.084,0x302622);
    box(0,.47,.74,w,.8,.48,0x422a22);
    box(0,.46,1.16,w,.095,.72,iron);
    for(let j=-10;j<=10;j+=4){
@@ -5651,8 +5730,24 @@ function buildDistricts({T,U,scene,person,shader,ground,shape,branch,emit,lit,la
      lamps.push(new T.Vector3(x+u+offset,y+3.28,facade-side*2.91))
     }
    }
-   box(0,-.34,14.64,3.26,3.26,.35,lit(48),'tire');
-   for(let j=0;j<12;j++)box(1.46*Math.sin(j*pi/6),-.55,14.64+1.46*Math.cos(j*pi/6),.104,.17,.09,iron);
+   for(const u of [-21,-17,-7.4,7.4,17,21]){
+    box(u,-.22,9.87,.48,10.6,.53,0x252326);
+    box(u,-.27,14.91,.79,.48,.84,iron)
+   }
+   for(const u of [-12,0,12]){
+    for(const j of [-1.5,-.5,.5,1.5])box(u+j,-.98,1.78,.066,2.75,.12,iron);
+    box(u,-.98,2.51,4,.085,.12,iron)
+   }
+   // Backlight the boarding line without flattening the dark doorways.
+   for(const u of [-16,-8,-4,4,8,16]){
+    box(u,-.53,1.74,3.48,3.22,.22,lit(8));
+    for(const j of [-1,0,1])box(u+j,-.68,1.73,.084,3.27,.12,iron);
+    box(u,-.69,2.45,3.5,.09,.13,iron)
+   }
+   box(0,6.5,17.46,22,1.62,13,brick);
+   box(0,6.5,18.37,22.6,.24,13.5,iron);
+   box(0,-.34,14.64,2.66,2.66,.35,lit(62),'tire');
+   for(let j=0;j<12;j++)box(1.16*Math.sin(j*pi/6),-.55,14.64+1.16*Math.cos(j*pi/6),.104,.17,.09,iron);
    beam([x,y+14.64,facade+.6],[x,y+15.98,facade+.6],.09);
    beam([x,y+14.64,facade+.6],[x-.85,y+14.14,facade+.6],.11);
    for(const u of [-18,-7,6,18]){
@@ -5660,15 +5755,23 @@ function buildDistricts({T,U,scene,person,shader,ground,shape,branch,emit,lit,la
     box(u,-.3,3.4,1.2,.24,1.42,0x343130)
    }
    person(x-11,y,facade+3.24);person(x-12,y,facade+3,1.6);
-   person(x+8,y,facade+3,1.79,2);box(8.59,-3,.25,.65,.5,.32,iron);
-   box(8.59,-3,.55,.23,.12,.072,iron);
-   for(const u of [8.39,8.79])box(u,-3.17,.25,.033,.5,.028,0x45362d);
+   person(x+8,y,facade+4.57,1.79,102,false,-.86);box(8.59,-4.57,.25,.65,.5,.32,iron);
+   box(8.59,-4.57,.55,.23,.12,.072,iron);
+   for(const u of [8.39,8.79])box(u,-4.74,.25,.033,.5,.028,0x45362d);
    for(const u of [-16,-8,-4,4,8,16])box(u,-2.9,3.32,.94,.13,.72,lit(94))
   }
   if(diner){
-   box(-18,-.4,3,6,.27,2.7,iron);
-   for(const u of [-20.8,-15.2])box(u,-.4,1.48,.13,3,.14,iron);
-   box(-18,-.4,.52,4,.15,.67,brick);person(x-23,y,facade-1.2);
+   for(const u of [16.2,19.8])box(u,-.41,.26,.094,.53,.44,iron);
+   box(18,.23,1.56,5.7,.084,.084,iron);
+   for(const u of [-7,-3,4,10])box(u,.15,4.36,.055,1.36,.055,iron);
+   for(const u of [24,31,38]){
+    box(u,29,6,2.3,12,3.8,0x242526);
+    box(u,29,10.9,3.36,1.7,4.17,0x242526)
+   }
+   box(18,-.4,3,6,.27,2.7,iron);
+   for(const u of [20.8,15.2])box(u,-.4,1.48,.13,3,.14,iron);
+   box(18,-.4,.52,4,.15,.67,brick);person(x+22.7,y,facade-1.2,1.84,2);
+   box(18,-.6,2.81,.74,.09,.42,lit(80));lamps.push(new T.Vector3(x+18,y+2.76,facade-.6));
    box(0,-.81,.56,w,.12,1.85,iron);
    for(const k of [-1,1])box(k*(w/2),-.7,3.66,4.4,.44,4.4,iron,'tank')
   }
@@ -5682,8 +5785,16 @@ function buildDistricts({T,U,scene,person,shader,ground,shape,branch,emit,lit,la
    }
   }
   if(name==='Hale’s'){
-   person(x+2,y,facade-side*2.32,1.69,3,false,-.7);
-   person(x+.94,y,facade-side*2.54,1.83,4,false,.9)
+   // Winter coats on stands under the recessed display lights.
+   for(const u of [-9,-7,1,8,11]){
+    box(u,.79,.93,.044,.91,.044,iron);
+    box(u,.79,1.44,.61,.91,.45,0x372921,'tank');
+    box(u,.79,1.84,.79,.37,.46,0x372921,'head');
+    box(u,.79,2.12,.25,.34,.26,0x3b3027,'head')
+   }
+   for(const u of [-12,-6,0,6,12])box(u,-.27,10,.38,12,.49,0x251f21);
+   person(x+.94,y,facade-side*2.54,1.83,4,false,.9);
+   person(x+4,y,facade-side*1.41,1.74,101,false,Math.PI/2)
   }
   if(name==='Hale’s'||name==='Laurel House'){
    box(5,.96,1.75,2.38,2.96,1.42,iron,'fir');
@@ -5700,7 +5811,7 @@ function buildDistricts({T,U,scene,person,shader,ground,shape,branch,emit,lit,la
    `uniform sampler2D letters;varying vec2 st;varying vec3 p;
    void main(){if(texture2D(letters,st).a<.38)discard;gl_FragColor=vec4(mist(p,vec3(.22,.12,.058),.37),1.);}`,
    {uniforms:{...U,letters:{value:new T.CanvasTexture(canvas)}},side:T.FrontSide});
-  const width=Math.min(w-.2,name.length*1.21);
+  const width=Math.min(w-.2,name.length*(station?.81:diner?.79:1.21));
   const sign=new T.Mesh(new T.PlaneGeometry(width,width/8),material);
   if(palace||name==='Belmont Hotel'){
    const word=palace?'PALACE':'HOTEL',u=palace?-10.8:10.8;
@@ -5717,19 +5828,19 @@ function buildDistricts({T,U,scene,person,shader,ground,shape,branch,emit,lit,la
     letters.position.set(x+u+direction*.24,y+9,facade-side*1.51);scene.add(letters)
    }
   }
-  sign.rotation.y=side>0?pi:0;sign.position.set(x,y+(diner?5.04:palace?5.55:gate?5.1:4.62),facade-side*.54);scene.add(sign)
+  sign.rotation.y=side>0?pi:0;sign.position.set(x+(name==='Hale’s'?5:0),y+(diner?5.04:palace?5.55:gate?5.1:name==='Hale’s'?5.41:4.62),facade-side*(station?3.15:.54));scene.add(sign)
  }
  return express
 }
 
 </script>
 <script>// The same cab, snow and optical stack as the single-road study, with a free yaw.
-function cityCamera({T,train,scene,view,renderer,airPass,ground,U,tracks,cab,tails,roomHalo,groups,snow,snowGeo,flakes}){
+function cityCamera({T,animateStreet,train,scene,view,renderer,airPass,ground,U,tracks,cab,tails,roomHalo,groups,snow,snowGeo,flakes}){
  const deck=(x,z)=>ground(z)+riverfront.lift(x,z);
- const defaults={level:37,density:.8,scatter:.72,beams:1.27,bloom:.08,focus:22,aperture:0,softness:.22,shadows:.72,interior:1.31,roomHaze:2,lights:2,windows:.58};
+ const defaults={level:37,density:.8,scatter:.72,beams:1.27,bloom:.08,focus:22,aperture:0,softness:.31,shadows:.72,interior:1.31,roomHaze:2,lights:2,windows:.58};
  for(const [k,v] of Object.entries(defaults))U[k].value=v;
  roomHalo.opacity=defaults.interior;
- let quality,weather,last,arm=11.8;
+ let quality,weather,last,arm=11.8,lead=0,trainStart=0;
  const stats=el('build');
  let frames=0,since=performance.now();
  const mobile=matchMedia('(pointer:coarse)').matches;
@@ -5759,22 +5870,35 @@ function cityCamera({T,train,scene,view,renderer,airPass,ground,U,tracks,cab,tai
   U.clock.value+=dt;U.brake.value=Number(braking);
   U.taxi.value.set(x,y,z);U.dir.value.set(dx,dz);
   // Wrap beyond the city limits, in the far fog.
-  train.position.x=(U.clock.value*11+855)%1880-1056;
+  if(Math.hypot(x+42,z)<110||Math.hypot(x-318,z-212)<110)animateStreet(U.clock.value);
+  // Cue the train when cutting to Market. Continue along the same track on departure.
+  if(p.shot?.[3]==='market'&&p.shot!==last?.shot)trainStart=U.clock.value;
+  train.position.x=((U.clock.value-trainStart)*11+855)%1880-1056;
   const speed=last?(x-last.x)*dx+(z-last.z)*dz:0;
-  if(Math.abs(speed)>3)tracks.clear();
+  const turn=last?last.dx*dz-last.dz*dx:0;
+  const cut=!last||Math.hypot(x-last.x,z-last.z)>3||last.dx*dx+last.dz*dz<.9;
+  if(cut)tracks.clear();
+  // Look a few degrees into a turn without moving the protected camera arm.
+  const target=Math.max(-.066,Math.min(.066,turn*.115/Math.max(dt,.001)));
+  lead=cut||inside||p.shot?0:lead+(target-lead)*(1-Math.exp(-dt*5));
   tracks.record(x,z,Math.atan2(dx,dz),speed,U.clock.value);last=p;
   const normal=new T.Vector3(0,1,-grade).normalize();
   const forward=new T.Vector3(dx,grade*dz,dz).normalize();
   const right=new T.Vector3().crossVectors(normal,forward).normalize();
-  cab.position.set(x,y+.01,z);cab.visible=!inside;
+  const framed=!inside&&p.shot?.[2],dash=framed&&p.shot[3]==='dash';
+  const panel=el('dash');
+  if(panel.hidden===Boolean(inside||dash))panel.hidden=!(inside||dash);
+  cab.position.set(x,y+.01,z);cab.visible=!inside&&!dash;
   cab.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(right,normal,forward));
   tails.forEach(m=>m.opacity=braking?1:.58);
   // Avoid the extreme wide angle of fitting the landscape shot into portrait.
   const framing=inside||p.shot?1.08/view.aspect:Math.min(.62,1.08/view.aspect);
-  view.fov=Math.max(inside?49:34,Math.atan(framing)*360/Math.PI);view.updateProjectionMatrix();
+  view.fov=Math.max(inside?49:34,Math.atan(framing)*360/Math.PI);
+  if(framed)view.fov=2*Math.atan(Math.tan(framed*Math.PI/360)*Math.min(1.65,Math.max(1,2.39/view.aspect)))*180/Math.PI;
+  view.updateProjectionMatrix();
   // Pull in immediately at a wall and ease back out once the corner clears.
   const clearance=town.solids.reach(x,z,-dx,-dz,11.8);
-  arm=Math.abs(speed)>3||inside||p.shot?clearance:
+  arm=cut||inside||p.shot?clearance:
    Math.min(clearance,arm+(11.8-arm)*(1-Math.exp(-dt*3.8)));
   const back=inside?0:arm,bz=z-back*dz;
   view.position.set(x-back*dx,inside?y+1.38:Math.max(deck(x-back*dx,bz)+2.62,y-grade*dz*back+2.46),bz);
@@ -5784,6 +5908,7 @@ function cityCamera({T,train,scene,view,renderer,airPass,ground,U,tracks,cab,tai
   const pitch=Math.atan2(view.position.y-rearHeight,Math.max(4.1,back-2.35))-Math.atan(Math.min(.38,.81*Math.tan(view.fov*Math.PI/360)));
   const aim=inside?y+1.06+grade*dz*9:view.position.y-(back+9)*Math.tan(pitch);
   view.lookAt(x+dx*9,aim,z+dz*9);
+  if(lead)view.rotateY(-lead);
   if(!inside&&p.pan){
    view.rotateY(-p.pan*.31);
    view.rotateX(Math.abs(p.pan)*.08)
@@ -5791,7 +5916,9 @@ function cityCamera({T,train,scene,view,renderer,airPass,ground,U,tracks,cab,tai
   if(!inside&&p.shot){
    view.position.set(...p.shot[0]);view.lookAt(...p.shot[1])
   }
-  U.density.value=[.51,.8,1.21][weather]*(p.shot&&!inside?.68:1);
+  U.density.value=[.51,.8,1.21][weather]*(framed?1.1:p.shot&&!inside?.68:1);
+  U.beams.value=inside||dash?.63:defaults.beams;
+  U.softness.value=framed?.39:defaults.softness;
   U.twigRange.value=[62,92,138][quality];
   for(const {mesh} of groups)mesh.visible=mesh.boundingSphere.distanceToPoint(view.position)<U.twigRange.value+2;
   const center=view.getWorldDirection(new T.Vector3()).multiplyScalar(12).add(view.position).toArray();
@@ -5800,7 +5927,7 @@ function cityCamera({T,train,scene,view,renderer,airPass,ground,U,tracks,cab,tai
    snow[i]=center[a]+((snow[i]-center[a]+4221+dt*(a===0?-1.12+.52*Math.sin(U.clock.value+i%11):a===1?-1.15-(i%7)*.19:.2))%42)-21
   }
   snowGeo.attributes.position.needsUpdate=true;
-  snowGeo.setDrawRange(0,[3100,5600,8200][quality]*(weather===2?1:.66)|0);
+  snowGeo.setDrawRange(0,[3100,5600,8200][quality]*(weather===2?1:framed?.21:.46)|0);
   airPass.draw(scene,grade*dz);
   const now=performance.now();
   frames++;
@@ -5826,11 +5953,11 @@ const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t)};
 const {ground,road,slope,halfWidth}=heightsProfile();
 let seed=27;
 const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
-const U={flakeScale:{value:1},pack:{value:0}};
+const U={cityNight:{value:integrated?1:0},flakeScale:{value:1},pack:{value:0}};
 for(const name of ['level','density','scatter','beams','bloom','focus','aperture','softness','shadows','interior','roomHaze','lights','windows','clock','brake'])U[name]={value:0};
 U.taxi={value:new T.Vector3()};U.dir={value:new T.Vector2()};
 const shared=`
- uniform float level,density,scatter,interior,lights,windows,clock,brake;
+ uniform float cityNight,level,density,scatter,interior,lights,windows,clock,brake;
  uniform vec3 taxi;
  uniform vec2 dir;
  float sq(float x){return x*x;}
@@ -5841,11 +5968,13 @@ const shared=`
   float layer=exp(-sq((p.y-level*.47+3.*sin(.038*p.x+clock*.12)+2.*sin(.055*p.z)) / 13.));
   float t=.009*max(0.,d-24.)*a*a+.00128*d+.0007*b*d+.78*layer*smoothstep(18.,160.,d);
   float tr=exp(-density*t);
+  tr*=exp(-cityNight*.57*density*smoothstep(12.,85.,d)*a);
   vec3 air=mix(vec3(.18,.204,.201),vec3(.226,.246,.235),b*.8);
   air+=vec3(.064,.046,.022)*scatter*exp(-sq((p.y-23.)/62.))*smoothstep(300.,940.,d);
   air+=vec3(.079,.084,.084)*layer*scatter;
   float drifting=sin(p.x*.048+clock*.12)+sin(p.z*.084+clock*.21);
   tr*=exp(-density*(.44+.15*drifting)*smoothstep(26.,145.,d));
+  air+=cityNight*vec3(.055,.059,.053)*a;
   air*=.65+.35*scatter;
   // Keep the near bank readable against the more distant city.
   float mill=smoothstep(360.,405.,p.z)*(1.-smoothstep(498.,525.,p.z));
@@ -5872,6 +6001,8 @@ const sky=new T.Mesh(new T.SphereGeometry(2300,40,24),shader(`
  color+=vec3(.097,.062,.025)*halo*scatter;
  float ridge=.007*sin(v.x*39.)+.013*sin(v.x*13.)+.002*sin(v.x*153.);
  color=mix(color,vec3(.18,.202,.196),.49*(1.-smoothstep(-.041,.003,v.y+ridge)));
+ // Low cloud catches the reflected city light even above the horizon.
+ color+=cityNight*vec3(.105,.117,.113)*(.77+.23*sin(v.x*8.+v.y*9.+clock*.013));
  color*=.95+.05*sin(24.*v.y+sin(v.x*14.+clock*.007));
  gl_FragColor=vec4(color,1.);
 }`,{depthWrite:false}));sky.renderOrder=-5;scene.add(sky);
@@ -5941,12 +6072,13 @@ const facades=shader(`
   }
   gl_FragColor=vec4(mist(world,col,glow),1.);
  }`);
-let chunks=new Map();
+let chunks=new Map(),joint=null;
+const moving=[];
 const unit=new T.BoxGeometry(),trunk=new T.CylinderGeometry(.61,1,1,6),dummy=new T.Object3D(),up=new T.Vector3(0,1,0);
 function shape(x,y,z,w,h,d,color,rot=0,type='box',detail=0,house=null){
  if(house)type='facade';
  const cell=type==='facade'?1024:type==='tree'?60:410;
- const key=[Math.floor(x/cell),Math.floor(z/cell),type,detail].join('/');
+ const key=joint?'actors/'+type:[Math.floor(x/cell),Math.floor(z/cell),type,detail].join('/');
  if(!chunks.has(key))chunks.set(key,{type,detail,list:[]});
  dummy.position.set(x,y,z);dummy.scale.set(w,h,d);
  if(typeof rot==='number')dummy.rotation.set(0,rot,0);else dummy.quaternion.copy(rot);
@@ -5957,7 +6089,7 @@ function shape(x,y,z,w,h,d,color,rot=0,type='box',detail=0,house=null){
  const tint=color>0xffffff?new T.Color(1+(color-0x1000000)/100,0,0):new T.Color(color).convertLinearToSRGB();
  if(indoor)tint.b+=2;
  if(detail)tint.g=-tint.g;
- chunks.get(key).list.push([dummy.matrix.clone(),tint,house])
+ chunks.get(key).list.push([dummy.matrix.clone(),tint,house,joint])
 }
 const room=color=>({room:color});
 const lit=n=>0x1000000+n;
@@ -5996,7 +6128,13 @@ function bake(parent){
   }
   const mesh=new T.InstancedMesh(geometry,building?facades:solids,list.length);
   list.forEach(([m,col],i)=>{mesh.setMatrixAt(i,m);mesh.setColorAt(i,col)});
-  mesh.computeBoundingSphere();parent.add(mesh);if(detail)groups.push({mesh,detail})
+  mesh.computeBoundingSphere();
+  if(list[0][3]){
+   mesh.boundingSphere.radius+=10;
+   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+   moving.push({mesh,list})
+  }
+  parent.add(mesh);if(detail)groups.push({mesh,detail})
  }
  chunks.clear()
 }
@@ -6255,6 +6393,7 @@ function glaze(x,y,z,w,h,angle,bounds=crestRoom){
 }
 // Shared silhouette in local metres. Use the same batches as the furnishings.
 function person(x,y,z,height=1.73,style=Math.round(Math.abs(x*3+z)),inside=false,yaw=style%2?.72:-.86){
+ const walking=style===101,acting=walking||style===102;
  const k=height/1.73,c=Math.cos(yaw),s=Math.sin(yaw);
  const coat=inside?[0x443128,0x574031,0x352821][style%3]:[0x11171b,0x221e20,0x1e2425][style%3];
  const dark=inside?0x30241f:0x101416,skin=inside?0x664736:0x493930;
@@ -6266,18 +6405,23 @@ function person(x,y,z,height=1.73,style=Math.round(Math.abs(x*3+z)),inside=false
   const axis=new T.Vector3(c*u+s*t,v,c*t-s*u);
   part(a[0]+u/2,a[1]+v/2,a[2]+t/2,r,axis.length()+.045,r,color,'tank',new T.Quaternion().setFromUnitVectors(up,axis.normalize()))
  }
+ const setJoint=(pivot,sign)=>{if(acting)joint={x,y,z,pivot:pivot*k,sign,walking}};
  const long=!inside&&style%3!==1;
  for(const sign of [-1,1]){
-  const foot=sign*(style%3===1?.16:.055);
+  setJoint(.83,sign);
+  const foot=walking?0:sign*(style%3===1?.16:.055);
   limb([sign*.09,.83,0],[sign*.115,.085,foot],.145,dark);
   part(sign*.115,.057,foot+.046,.16,.114,.27,dark,'box');
+  setJoint(1.37,-sign);
   const elbow=[sign*.24,1.1,.045],gesture=inside&&sign===(style%2?1:-1);
   const hand=gesture?[sign*.18,1.22,.3]:[sign*.19,.87,.145];
   limb([sign*.17,1.37,0],elbow,.14,coat);limb(elbow,hand,.117,coat);
   part(...hand,.11,.13,.11,inside?skin:dark)
  }
+ setJoint(.83,0);
  part(0,long?.86:.98,0,.46,long?.68:.46,.32,coat,'tank');
  part(0,1.22,0,.49,.49,.33,coat);
+ setJoint(1.43,0);
  part(0,1.45,.012,.196,.18,.18,skin,'tank');
  part(0,1.59,.026,.231,.295,.245,skin);
  part(0,1.61,-.027,.258,inside&&style%2?.35:.258,.244,dark);
@@ -6287,6 +6431,28 @@ function person(x,y,z,height=1.73,style=Math.round(Math.abs(x*3+z)),inside=false
   part(-.09,1.25,.164,.095,.34,.044,scarf,'box');
   part(0,1.72,0,.28,.15,.29,dark,style%2?'head':'tank');
   part(0,1.666,.02,style%2?.29:.41,.036,style%2?.3:.43,dark,'tank')
+ }
+ joint=null
+}
+// The shopper walks the display frontage, turning at the ends. The
+// passenger shifts weight under the canopy. Static batches stay untouched.
+const motionMatrix=new T.Matrix4(),turnMatrix=new T.Matrix4();
+function animateStreet(time){
+ for(const {mesh,list} of moving){
+  list.forEach(([rest,,,bone],i)=>{
+   const {x,y,z,pivot,sign,walking}=bone;
+   const phase=time*.14+.29,travel=walking?8*Math.sin(phase):0;
+   const stride=Math.cos(phase),step=travel*5.1;
+   const angle=walking?sign*.38*Math.sin(step)*Math.min(1,Math.abs(stride)*4):.048*Math.sin(time*1.18)*sign;
+   const turn=walking?Math.PI*(.5-.5*clamp(stride*5,-1,1)):.19*Math.sin(time*.86);
+   const bob=walking?.034*Math.sin(step)**2:.005*Math.sin(time*2);
+   motionMatrix.makeTranslation(-x,-y-pivot,-z);
+   motionMatrix.premultiply(turnMatrix.makeRotationZ(angle));
+   motionMatrix.premultiply(turnMatrix.makeRotationY(turn));
+   motionMatrix.premultiply(turnMatrix.makeTranslation(x+travel,y+pivot+bob,z));
+   mesh.setMatrixAt(i,motionMatrix.multiply(rest))
+  });
+  mesh.instanceMatrix.needsUpdate=true
  }
 }
 function gathering(cx,cy,cz,scale,side,lot){
@@ -6432,6 +6598,14 @@ for(let i=0;i<14;i++){
  U.posts.value.push(new T.Vector2(u,z));
  dots.push(u,y+8.63,z,-.12);
 }
+if(integrated){
+ // Frame the overlook without growing trunks in Laurel Drive.
+ const saved=seed;
+ for(const [x,z,r] of [[233,-493,.89],[207,-492,1.1],[205,-483,.56],[235,-488,.47]]){
+  branch(x,surface(x,z)-.85,z,7.8,r,(rand()-.5)*.23,7)
+ }
+ seed=saved
+}
 const express=integrated&&buildDistricts({T,U,scene,person,shader,ground,shape,branch,emit,lit,lamps,dots,stacks,rand});
 bake(scene);
 let train;
@@ -6441,6 +6615,13 @@ if(integrated){
 const cab=new T.Group();scene.add(cab);
 shape(0,.61,0,1.94,.82,4.5,0x101314);
 for(let i=0;i<12;i++)shape(0,.999+i*.04,0,1.78-.025*i,.042,2.68-.085*i,0x101516);
+if(integrated){
+ for(const s of [-1,1]){
+  shape(s*.72,.61,2.265,.31,.13,.05,lit(82));
+  shape(s*.971,.72,0,.015,.034,4.42,0x414140);
+  shape(s*.975,.59,-2.11,.026,.08,.22,0xb13a28)
+ }
+}
 shape(0,1.53,0,.29,.16,.22,lit(70));
 shape(0,.36,-2.28,1.92,.086,.13,0x353635);
 shape(0,.82,-2.26,1.87,.027,.04,0x373632);
@@ -6475,6 +6656,7 @@ const plume=shader(`
   float y=coord.y;
   float offset=coord.x-.21-y*.57-y*.063*sin(12.*y-clock*.51+cameraPosition.x*.008);
   float a=exp(-sq(offset/(.052+.28*y)))*(1.-y)*(.36+.09*sin(y*31.-clock*.6));
+  a*=smoothstep(0.,.09,coord.x)*(1.-smoothstep(.89,1.,coord.x));
   a*=exp(-density*.007*length(cameraPosition.xz-sourceXZ)*smoothstep(5.,48.,level-cameraPosition.y));
   gl_FragColor=vec4(.07,.09,.09,a);
  }`,{transparent:true,depthWrite:false});
@@ -6492,6 +6674,11 @@ function halo(parent,x,y,z,w,h,color){
  const sprite=new T.Sprite(m);sprite.scale.set(w,h,1);sprite.position.set(x,y,z);parent.add(sprite);return m
 }
 halo(cab,0,1.53,-.13,1.3,.86,[.36,.21,.069]);
+if(integrated){
+ for(const s of [-1,1])halo(cab,s*.71,.63,2.33,.96,.68,[.61,.37,.12]);
+ halo(scene,-52.7,6.4,-3,1.27,1.27,[.97,.035,.004]);
+ halo(scene,47.3,6.4,-3,1.27,1.27,[.97,.035,.004]);
+}
 const tails=[-1,1].map(s=>halo(cab,.66*s,.61,-2.3,1.13,.56,[.49,.067,.022]));
 halo(cab,0,.52,3.9,10,2.4,[.51,.36,.21]);
 const roomHalo=halo(scene,hx,hy+1.5,hz-3.5,22,8,[.12,.076,.029]);
@@ -6518,7 +6705,7 @@ const tracks=heightsTracks(T,scene,shader,integrated?(x,z)=>{
  return oak?surface(x,z):ground(z)+riverfront.lift(x,z)+.045
 }:surface);
 const airPass=heightsAir(T,renderer,view,U,lamps,panes,roomScene);
-if(integrated)return cityCamera({T,train,scene,view,renderer,airPass,ground,U,tracks,cab,tails,roomHalo,groups,snow,snowGeo,flakes});
+if(integrated)return cityCamera({T,animateStreet,train,scene,view,renderer,airPass,ground,U,tracks,cab,tails,roomHalo,groups,snow,snowGeo,flakes});
 let x,z,yaw,speed,mode,steer,quality;
 const nav=heightsNavigation({start:c.z,end:n3.z,mid:f.z,road,slope,ground});
 let ride=false,pinned=false,joining=0;
