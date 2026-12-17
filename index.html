@@ -100,7 +100,7 @@ body:not(.controls) :is(nav,#stops,#build,#curb){display:none}
 .editing canvas{cursor:move}
 @media(pointer:coarse){#director input:not([type=range]){font-size:16px!important}#director button{min-height:36px}}
 </style></head><body>
-<canvas id="view"></canvas><output id="build" data-version="d74fe0e7"></output>
+<canvas id="view"></canvas><output id="build" data-version="0e5a322a"></output>
 <div id="dash" hidden aria-hidden="true">
 <svg viewBox="0 0 1280 192" preserveAspectRatio="none">
  <defs>
@@ -125,7 +125,7 @@ body:not(.controls) :is(nav,#stops,#build,#curb){display:none}
  <div id="desk">
  <div class="line"><select id="location" aria-label="Shot location"></select><button id="compose">Frame</button></div>
  <p>Drag image to look · WASD to move · Q/E height · Shift fast · F hide panel</p>
- <div class="line"><label><input id="wide" type="checkbox"> 2.39</label><label><input id="dashboard" type="checkbox"> Dash</label><label><input id="auto" type="checkbox"> Arrivals</label></div>
+ <div class="line"><label><input id="wide" type="checkbox"> 2.39</label><label><input id="dashboard" type="checkbox"> Dash</label><label>Stops <select id="auto" aria-label="Stopped camera"><option>Cut</option><option>Drift</option><option>Off</option></select></label></div>
  <div id="params"></div>
  <h3>Reference</h3>
  <div class="line"><button id="loadArt">Choose image</button><input hidden id="art" type="file" accept="image/*"><button id="trace">Overlay · R</button></div>
@@ -144,7 +144,7 @@ body:not(.controls) :is(nav,#stops,#build,#curb){display:none}
 <div id="thumbs">
  <div id="joystick" role="group" aria-label="Drag up to drive, sideways to steer and down to brake or reverse" data-mode="BRAKE"><div class="track"><b>GAS</b><i>‹<span>›</span></i><div class="knob"></div></div></div>
 </div>
-<nav><button data-key="ArrowLeft">← <span>Left</span></button><button data-key="ArrowDown">Brake/Rev <span>↓</span></button><button data-key="ArrowUp">Gas <span>↑</span></button><button data-key="ArrowRight"><span>Right </span>→</button><button data-key="u">U-turn</button><button data-key="m">Map <span>M</span></button><button data-key="c">View <span>C</span></button></nav>
+<nav><button data-key="ArrowLeft">← <span>Left</span></button><button data-key="ArrowDown">Brake/Rev <span>↓</span></button><button data-key="ArrowUp">Gas <span>↑</span></button><button data-key="ArrowRight"><span>Right </span>→</button><button data-key="u">U-turn</button><button data-key="m">Map <span>M</span></button><button data-key="c">View <span>C</span></button><button id="sound" aria-pressed="false">Sound</button></nav>
 <section id="atlas" hidden><div id="paper"></div><div id="sign" hidden></div><div id="tools">
 <button id="minus">−</button><button id="fit">Unfold</button><button id="plus">+</button>
 <select id="jump" aria-label="Developer location" hidden></select>
@@ -4068,7 +4068,7 @@ const town=(()=>{
 <script>// Static plan footprints. Each cell includes a cab radius of overlap so
 // the 120 Hz steering loop only needs one lookup, even at cell boundaries.
 function streetSolids(){
- const cells=new Map(),walls=new Map();
+ const cells=new Map(),walls=new Map(),sight=new Map();
  const key=(x,z)=>Math.floor(x/16)*65536+Math.floor(z/16);
  function add(kind,x,z,w,d,angle=0){
   const c=Math.cos(angle),s=-Math.sin(angle),a=w/2,b=d/2;
@@ -4082,6 +4082,8 @@ function streetSolids(){
      grid.get(k).push(box)
     }
   }
+  index(sight,25);
+  if(kind==='tree')return;
   index(cells,3);
   if(kind==='wall')index(walls,24)
  }
@@ -4102,8 +4104,8 @@ function streetSolids(){
  }
  // Clip the whole chase arm in each building's local axes. Leave space
  // for the near plane and trim, even when the eye would pass right through.
- function reach(x,z,dx,dz,length){
-  const near=walls.get(key(x,z));
+ function reach(x,z,dx,dz,length,grid=walls,pad=.72){
+  const near=grid.get(key(x,z));
   if(!near)return length;
   for(const {x:cx,z:cz,c,s,a,b} of near){
    const u=x-cx,v=z-cz;
@@ -4114,11 +4116,20 @@ function streetSolids(){
     lo=Math.max(lo,Math.min(p,q));hi=Math.min(hi,Math.max(p,q));
     return lo<=hi
    }
-   if(clip(u*c+v*s,dx*c+dz*s,a+.72)&&clip(v*c-u*s,dz*c-dx*s,b+.72))length=lo
+   if(clip(u*c+v*s,dx*c+dz*s,a+pad)&&clip(v*c-u*s,dz*c-dx*s,b+pad))length=lo
   }
   return length
  }
- return {add,hit,reach}
+ // Step through overlapping cells for long-lens sightlines.
+ function clear(x,z,ex,ez){
+  const d=Math.hypot(ex-x,ez-z),u=(ex-x)/d,v=(ez-z)/d;
+  for(let t=0;t<d;t+=22){
+   const n=Math.min(22,d-t);
+   if(reach(x+t*u,z+t*v,u,v,n,sight,.14)<n)return false
+  }
+  return true
+ }
+ return {add,hit,reach,clear}
 }
 // The street graph supplies pavement boundaries and signs, never a target turn.
 function makeCab(town){
@@ -5906,10 +5917,11 @@ function cinemaRig(T,view,U,deck){
  const end=new T.PerspectiveCamera(),anchor=new T.Vector3();
  const panel=el('dash'),canvas=el('view');
  let dwell=0,blend=0,approach=0,active=-1,travelled=0,previous,locked=null,editing=null,latest,nearest=0;
- let enabled=true;
+ let mode='Cut',departure=0,attempted=false,aspect=0;
+ const visits=cinemaStops.map(()=>0);
  const storeKey='27.cinema.v1';
  let library={};
- try{library=JSON.parse(localStorage.getItem(storeKey))||{};enabled=library.enabled!==false}catch{}
+ try{library=JSON.parse(localStorage.getItem(storeKey))||{};mode=["Cut","Drift","Off"].includes(library.mode)?library.mode:library.enabled===false?"Off":"Cut"}catch{}
  const write=()=>{try{localStorage.setItem(storeKey,JSON.stringify(library));return true}catch{return false}};
  function read(camera){
   const e=new T.Euler().setFromQuaternion(camera.quaternion,'YXZ');
@@ -5940,9 +5952,9 @@ function cinemaRig(T,view,U,deck){
   const s=cinemaStops[nearest];
   const near=Math.abs(p.x-s.x)<=s.rx&&Math.abs(p.z-s.z)<=s.rz;
   const shot=framed?p.shot[4]:undefined;
-  const blocked=inside||p.shot||editing||!enabled;
-  if(cut||blocked){active=-1;dwell=blend=approach=travelled=0;locked=null}
-  travelled+=distance;
+  const blocked=inside||p.shot||editing||mode==="Off";
+  if(cut||blocked){release();approach=0}
+  if(!blocked)travelled+=distance;
   const ahead=(s.x-p.x)*p.dx+(s.z-p.z)*p.dz;
   const favor=!blocked&&speed>.2&&best<53&&ahead>0&&nearest!==2?
    smooth(clamp((53-best)/28))*smooth(clamp(ahead/12)):0;
@@ -5956,25 +5968,38 @@ function cinemaRig(T,view,U,deck){
    view.position.x+=p.dz*reach*Math.sign(bias);view.position.z-=p.dx*reach*Math.sign(bias)
   }
   // A stationary launch or a held throttle against an obstacle is not an arrival.
-  const stopped=!blocked&&near&&speed<.055&&!p.powered&&!p.impact&&travelled>.85;
-  if(stopped&&active<0){
+  const stopped=!blocked&&speed<.055&&!p.powered&&!p.impact;
+  if(!stopped){dwell=0;attempted=false}
+  if(stopped&&travelled>.85&&active<0&&!attempted){
    dwell+=dt;
-   if(dwell>=.95){
-    active=nearest;
-    locked=library.preferred?.[nearest]||arrival(p,nearest);
-    anchor.set(p.x,deck(p.x,p.z)+.9,p.z)
+   if(dwell>=1.2-1e-6){
+    attempted=true;
+    const i=near?nearest:cinemaStops.length;
+    locked=choose(p,i,cab);
+    if(locked){
+     aspect=view.aspect;active=i;anchor.set(p.x,deck(p.x,p.z)+.9,p.z);
+     departure=0;blend=mode==='Cut'?1:0
+    }
    }
-  }else if(!stopped)dwell=0;
-  if(active>=0){
-   blend=clamp(blend+dt*(stopped?1/3.1:-3.7));
-   if(!blend){active=-1;locked=null;travelled=0}
   }
+  if(active>=0){
+   if(!stopped||departure>0)departure+=dt;
+   if(mode==='Drift')blend=clamp(blend+dt*(departure?-3.7:1/3.1));
+   // Never hold a departure into a collision or let a bumper cross the matte.
+   if(!blend||p.impact||departure>=.36||Math.hypot(p.x-anchor.x,p.z-anchor.z)>1.35||
+      ((departure||aspect!==view.aspect)&&!safe(locked,cab)))release()
+  }
+  aspect=view.aspect;
   let weight=smooth(blend);
   let target=locked;
-  if(shot!==undefined){target=library.preferred?.[shot]||preset(shot);weight=1}
+  if(shot!==undefined){
+   const preferred=library.preferred?.[shot];
+   target=safe(preferred,cab)?preferred:preset(shot);weight=1
+  }
   if(editing){target=editing;weight=1}
   let matte=0,showDash=inside;
   U.exposure.value=0;U.cutaway.value=0;
+  if(active>=0&&weight<1)chase.copy(view);
   if(target){
    pose(end,target);
    if(active>=0&&weight<1){
@@ -5995,7 +6020,14 @@ function cinemaRig(T,view,U,deck){
    U.cutaway.value=mix(0,target.near,weight);
    view.fov=mix(view.fov,2*Math.atan(18/(target.mm*(target.gate?Math.min(filmGate,view.aspect):view.aspect)))/rad,weight);
    for(const k of look)U[k].value=mix(U[k].value,target[k],weight);
-   showDash=target.dash&&weight>.88
+   showDash=target.dash&&weight>.88;
+   if(active>=0&&weight<1&&!fits(view,cab,Math.tan(view.fov*rad/2)*view.aspect,matte,U.cutaway.value)){
+    view.lookAt(cab.position.x,cab.position.y+.86,cab.position.z);
+    if(!fits(view,cab,Math.tan(view.fov*rad/2)*view.aspect,matte,U.cutaway.value)){
+     view.position.copy(chase.position);view.quaternion.copy(chase.quaternion);view.fov=chase.fov;
+     U.cutaway.value=matte=weight=0;release()
+    }
+   }
   }
   cab.visible=!showDash;
   if(panel.hidden===!!showDash)panel.hidden=!showDash;
@@ -6012,21 +6044,84 @@ function cinemaRig(T,view,U,deck){
   if(editing)options.refresh(dt);
   return {active,weight,nearest,dwell,approach}
  }
- function arrival(p,i){
+ const chase=new T.PerspectiveCamera(),point=new T.Vector3(),inverse=new T.Quaternion();
+ function release(){
+  active=-1;locked=null;dwell=blend=travelled=departure=0;attempted=false
+ }
+ // Project the taxi's oriented bounds into the visible film gate, including
+ // the roof light and both bumpers. The edge margin gives room to pull away.
+ function fits(cam,cab,horizontal,matte,clip){
+  inverse.copy(cam.quaternion).invert();
+  const w=horizontal*mix(1,Math.min(1,filmGate/view.aspect),matte);
+  const h=horizontal/view.aspect*mix(1,Math.min(1,view.aspect/filmGate),matte);
+  for(const u of [-1.04,1.04])for(const v of [0,1.78])for(const z of [-2.4,2.4]){
+   point.set(u,v,z).applyQuaternion(cab.quaternion).add(cab.position).sub(cam.position).applyQuaternion(inverse);
+   if(-point.z<Math.max(.18,clip)||Math.abs(point.x)>-.91*point.z*w||Math.abs(point.y)>-.94*point.z*h)return false
+  }
+  return true
+ }
+ function safe(s,cab){
+  if(!s||s.dash)return false;
+  pose(end,s);
+  if(!fits(end,cab,18/((s.gate?Math.min(view.aspect,filmGate):view.aspect)*s.mm)*view.aspect,+s.gate,s.near))return false;
+  const c=cab.position,d=Math.hypot(c.x-s.x,c.z-s.z);
+  if(d<4||d>150)return false;
+  const skip=Math.min(.95,Math.max(0,s.near-.18)/end.position.distanceTo(c));
+  for(const offset of [-1.85,0,1.85]){
+   point.set(0,.87,offset).applyQuaternion(cab.quaternion).add(c);
+   const x=mix(s.x,point.x,skip),z=mix(s.z,point.z,skip);
+   if(!town.solids.clear(point.x,point.z,x,z))return false
+  }
+  for(let t=.12;t<1-skip;t+=.12){
+   if(deck(mix(c.x,s.x,t),mix(c.z,s.z,t))+.16>mix(c.y+.24,s.y,t))return false
+  }
+  return true
+ }
+ function choose(p,i,cab){
+  if(i<cinemaStops.length){
+   const saved=library.preferred?.[i];
+   if(safe(saved,cab))return saved;
+   // An alternate reverse angle on return visits, or a wider station
+   // view while the passenger train is passing behind the forecourt.
+   const alternate=(visits[i]++%2===1)||(i===3&&options.trainAtStation);
+   for(const reverse of [alternate,!alternate]){
+    const local=arrival(p,i,reverse);
+    if(safe(local,cab))return local
+   }
+  }
+  // Reproducible street-side setups. Try the opposite curb and both ends
+  // of the street before giving up in tight alleys or on steep grades.
+  const seed=Math.abs(17*Math.floor(p.x/33)+31*Math.floor(p.z/33));
+  const bridge=p.z>230&&p.z<400&&riverfront.spans.some(([x])=>Math.abs(p.x-x)<10);
+  const setups=bridge?[[4,-20,3.4,42],[3,17,1.85,35]]:
+   [[9,-13,1.35,34],[7,18,2.4,41],[11,4,1.18,25],[6,-16,4.9,34],[2,19,1.42,41],[2,-14,2.9,30]];
+  const base=preset(1);
+  for(let n=0;n<setups.length;n++)for(const side of [1,-1]){
+   const [across,along,lift,mm]=setups[(n+seed)%setups.length],u=across*side*(seed%2?1:-1);
+   const x=p.x+along*p.dx-u*p.dz,z=p.z+along*p.dz+u*p.dx;
+   end.position.set(x,deck(x,z)+lift,z);
+   end.lookAt(p.x+1.55*p.dx,cab.position.y+1.5,p.z+1.55*p.dz);
+   const shot={...base,...read(end),mm,focus:end.position.distanceTo(cab.position),dash:false,
+    density:U.density.value,scatter:U.scatter.value,beams:1.2,aperture:.52};
+   if(safe(shot,cab))return shot
+  }
+  return null
+ }
+ function arrival(p,i,reverse){
   // Local blocking keeps the taxi and the lit facade in the same frame.
   const s=cinemaStops[i],high=i===2,base=preset(i);
-  const direction=p.dx>0?1:-1;
-  const offset=high?[.06,-1]:i===0?[-direction*.61,-1]:[-direction,.52];
+  const direction=(p.dx>0?1:-1)*(reverse?-1:1);
+  const offset=high?[reverse?-.31:.06,-1]:i===0?[-direction*.61,-1]:[-direction,.52];
   const n=Math.hypot(...offset),dx=offset[0]/n,dz=offset[1]/n;
-  const distance=town.solids.reach(p.x,p.z,dx,dz,high?21:19);
+  const distance=town.solids.reach(p.x,p.z,dx,dz,high?21:reverse?22:19);
   const x=p.x+dx*distance,z=p.z+dz*distance,y=deck(p.x,p.z);
-  end.position.set(x,Math.max(deck(x,z)+1.46,y+(high?3.5:1.6)),z);
-  end.lookAt(p.x+clamp((s.x-p.x)*.35,-4,4),y+(high?3.1:2),p.z+(high?3:i===0?1:-2.5));
+  end.position.set(x,Math.max(deck(x,z)+1.46,y+(high?3.5:reverse?2.65:1.6)),z);
+  end.lookAt(p.x+clamp((s.x-p.x)*.35,-4,4),y+(high?2.1:reverse?2.35:2),p.z+(high?3:i===0?1:-2.5));
   return {...base,...read(end),mm:clamp(distance*(high?2.15:1.52),16,50),near:.18,focus:distance,
    density:U.density.value,beams:1.22,dash:false,aperture:.59}
  }
  return {frame,options,preset,read,pose,library,write,get current(){return latest},get nearest(){return nearest},
-  get enabled(){return enabled},set enabled(v){enabled=library.enabled=v;write()},
+  get mode(){return mode},set mode(v){mode=library.mode=v;release();write()},
   get editing(){return editing},set editing(v){editing=v}}
 }
 
@@ -6069,11 +6164,11 @@ function setupCameraDesk(rig,car){
  function sync(){
   for(const set of Object.values(fields))set();
   el('wide').checked=rig.editing.gate;el('dashboard').checked=rig.editing.dash;
-  el('auto').checked=rig.enabled
+  el('auto').value=rig.mode
  }
  el('wide').onchange=e=>rig.editing.gate=e.target.checked;
  el('dashboard').onchange=e=>rig.editing.dash=e.target.checked;
- el('auto').onchange=e=>rig.enabled=e.target.checked;
+ el('auto').onchange=e=>rig.mode=e.target.value;
  function overlay(on){
   tracing.hidden=!on;
   if(!on)return;
@@ -6268,6 +6363,7 @@ function cityCamera({T,animateStreet,train,scene,view,renderer,airPass,ground,U,
   U.softness.value=framed?.39:defaults.softness;
   for(const key of ['focus','aperture','level','bloom'])U[key].value=defaults[key];
   U.scatter.value=[1.1,.72,.48][el('hour').selectedIndex];
+  rig.options.trainAtStation=train.position.x>192&&train.position.x<343;
   rig.state=rig.frame(p,inside,dt,cut,framed,cab);
   const {active,weight}=rig.state;
   if(Math.hypot(x+42,z)<110||Math.hypot(x-318,z-212)<110||Math.hypot(x-73,z-120)<100)
@@ -6493,11 +6589,12 @@ function bake(parent){
  }
  chunks.clear()
 }
-function branch(x,y,z,len,r,a,depth){
+function branch(x,y,z,len,r,a,depth,root=true){
+ if(root)obstacles?.add('tree',x,z,2*r,2*r);
  const dx=Math.sin(a)*len,dy=Math.cos(a)*len,dz=(rand()-.5)*len*.62;
  const axis=new T.Vector3(dx,dy,dz);
  shape(x+dx/2,y+dy/2,z+dz/2,r,axis.length(),r,0x0e1212,new T.Quaternion().setFromUnitVectors(up,axis.normalize()),'tree',depth<=2?1:0);
- if(depth)for(const side of [-1,1])branch(x+dx,y+dy,z+dz,len*(.58+.26*rand()),r*.62,a+side*(.12+.55*rand()),depth-1)
+ if(depth)for(const side of [-1,1])branch(x+dx,y+dy,z+dz,len*(.58+.26*rand()),r*.62,a+side*(.12+.55*rand()),depth-1,false)
 }
 // Each 24 m lot has one entry. Store actual mailbox and car centres, not
 // the bent road centreline at the fragment, so the shadows stay under them.
@@ -7226,6 +7323,60 @@ render(last);
 if(typeof connectOak==="undefined")makeCity();
 
 </script>
+<script>// One continuous listener at the cab. Shot changes never seek or restart a source.
+function winterSound(button,car){
+ const Context=window.AudioContext||window.webkitAudioContext;
+ if(!Context){button.hidden=true;return}
+ let ctx,master,timer,enabled=false;
+ function build(){
+  ctx=new Context();
+  master=ctx.createGain();master.gain.value=0;master.connect(ctx.destination);
+  function channel(source,volume){
+   const gain=ctx.createGain();gain.gain.value=volume;
+   source.connect(gain).connect(master);return gain.gain
+  }
+  // A soft, uneven firing pulse. Keep harmonics audible on phone speakers.
+  const motor=ctx.createOscillator();
+  motor.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(9),
+   Float32Array.from([0,1,.32,.21,.12,.037,.048,.02,.024])));
+  const rumble=channel(motor,.12);motor.start();
+  const buffer=ctx.createBuffer(1,ctx.sampleRate*6,ctx.sampleRate);
+  const noise=buffer.getChannelData(0);
+  for(let i=0;i<noise.length;i++)noise[i]=Math.random()*2-1;
+  function air(hz,q,gain,rate){
+   const src=ctx.createBufferSource(),filter=ctx.createBiquadFilter();
+   src.buffer=buffer;src.loop=true;src.playbackRate.value=rate;
+   filter.type='bandpass';filter.frequency.value=hz;filter.Q.value=q;
+   src.connect(filter);src.start();return channel(filter,gain)
+  }
+  const tires=air(1230,.72,0,1),wind=air(426,1.25,.06,.81),street=air(145,.9,.12,.64);
+  const set=(param,value)=>param.setTargetAtTime(value,ctx.currentTime,.15);
+  return ()=>{
+   const t=ctx.currentTime,v=Math.min(1,Math.abs(car.speed)/14);
+   const load=car.pose().powered?1:0;
+   set(motor.frequency,41+v*48+load*7+.55*Math.sin(4.7*t)+.44*Math.sin(7.4*t));
+   set(rumble,.092+.044*load+.014*v);
+   set(tires,.18*v);set(wind,.057+.02*Math.sin(t*.52)+.01*Math.cos(t*.91));
+   set(street,.11+.065*Math.sin(.22*t+.9))
+  }
+ }
+ let update;
+ function sync(){
+  if(!ctx)return;
+  clearInterval(timer);
+  const audible=enabled&&!document.hidden;
+  if(audible){
+   ctx.resume().catch(()=>{});update();timer=setInterval(update,90)
+  }else timer=setTimeout(()=>ctx.suspend().catch(()=>{}),230);
+  master.gain.setTargetAtTime(audible?.65:0,ctx.currentTime,.045);
+  button.setAttribute('aria-pressed',String(enabled));
+  button.classList.toggle('active',enabled)
+ }
+ button.onclick=()=>{if(!ctx)update=build();enabled=!enabled;sync();button.blur()};
+ document.addEventListener('visibilitychange',sync)
+}
+
+</script>
 <script>const shift=(()=>{
  const world=makeCity(),car=makeCab(town);
  const held=new Map(),keys=new Set();
@@ -7308,6 +7459,7 @@ if(typeof connectOak==="undefined")makeCity();
 </script>
 <script>
 setupCameraDesk(town.cinema,shift);
+winterSound(el('sound'),shift);
 function toggleControls(){
  if(!guide.visible&&!town.cinema.editing)document.body.classList.toggle('controls')
 }
