@@ -65,8 +65,21 @@ nav{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
  @media(max-height:360px){#joystick{bottom:env(safe-area-inset-bottom)}}
 
 }
+/* The hidden pad stays hit-testable at its familiar centre. */
+body:not(.controls) :is(nav,#stops,#build,#curb){display:none}
+#atlas{z-index:4}
+#sign{top:calc(env(safe-area-inset-top) + 10px);max-width:94%;width:max-content;font:12px/1.55 monospace;letter-spacing:.04em;pointer-events:none}
+@media(pointer:coarse){
+ #joystick{opacity:0;transition:opacity .22s}
+ .controls #joystick{opacity:.74}
+ body:not(.controls) #joystick.held{opacity:.26;transition-duration:.06s}
+ body:not(.controls) :is(.track b,.track i),body:not(.controls) #joystick:after{display:none}
+ body:not(.controls) .track{background:none;box-shadow:none;width:116px;height:116px}
+ body:not(.controls) .track:before,body:not(.controls) .track:after{display:none}
+ body:not(.controls) .knob{width:25px;height:25px;box-shadow:none}
+}
 </style></head><body>
-<canvas id="view"></canvas><output id="build" data-version="dccee1d5"></output>
+<canvas id="view"></canvas><output id="build" data-version="dce91bfc"></output>
 <div id="dash" hidden aria-hidden="true">
 <svg viewBox="0 0 1280 192" preserveAspectRatio="none">
  <defs>
@@ -86,14 +99,14 @@ nav{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
  <circle cx="157" cy="293" r="259" stroke="#050707" fill="none" stroke-width="32"/>
 </svg></div>
 <div id="stops"><select id="district" aria-label="Visit location"><option value="">27 · Visit…</option></select><select id="quality" aria-label="Quality"><option>Low</option><option>Medium</option><option selected>High</option></select></div>
-<div id="sign" hidden></div>
-<section id="help"><b>CITY CAB CO. &nbsp; / &nbsp; 27</b><br>Laurel Drive · Facing downhill<br>Follow Oak Terrace to Grant Street for Union Station.<br><span class="keyboardHelp">Hold ↑ to accelerate. Steer with ← → and brake with ↓.<br>Release ↓ at a stop, then hold it again to reverse.<br>WASD works too. Space always brakes.</span><span class="touchHelp">Push up to drive and angle left or right to steer.<br>Let go to coast. Pull down to brake.<br>At a stop, release and pull down again to reverse.</span><br><button id="start">Take the wheel<span class="keyboardHelp"> · Enter</span></button></section>
+
+<section id="help" hidden><b>CITY CAB CO. &nbsp; / &nbsp; 27</b><br>Laurel Drive · Facing downhill<br>Follow Oak Terrace to Grant Street for Union Station.<br><span class="keyboardHelp">Hold ↑ to accelerate. Steer with ← → and brake with ↓.<br>Release ↓ at a stop, then hold it again to reverse.<br>WASD works too. Space always brakes.</span><span class="touchHelp">Push up to drive and angle left or right to steer.<br>Let go to coast. Pull down to brake.<br>At a stop, release and pull down again to reverse.</span><br><button id="start">Take the wheel<span class="keyboardHelp"> · Enter</span></button></section>
 <div id="curb" hidden></div>
 <div id="thumbs">
  <div id="joystick" role="group" aria-label="Drag up to drive, sideways to steer and down to brake or reverse" data-mode="BRAKE"><div class="track"><b>GAS</b><i>‹<span>›</span></i><div class="knob"></div></div></div>
 </div>
 <nav><button data-key="ArrowLeft">← <span>Left</span></button><button data-key="ArrowDown">Brake/Rev <span>↓</span></button><button data-key="ArrowUp">Gas <span>↑</span></button><button data-key="ArrowRight"><span>Right </span>→</button><button data-key="u">U-turn</button><button data-key="m">Map <span>M</span></button><button data-key="c">View <span>C</span></button></nav>
-<section id="atlas" hidden><div id="paper"></div><div id="tools">
+<section id="atlas" hidden><div id="paper"></div><div id="sign" hidden></div><div id="tools">
 <button id="minus">−</button><button id="fit">Unfold</button><button id="plus">+</button>
 <select id="jump" aria-label="Developer location" hidden></select>
 <select id="hour" aria-label="Developer time" hidden><option>Dusk</option><option selected>Evening</option><option>Midnight</option></select>
@@ -4426,6 +4439,7 @@ function thumbDrive(cab){
  pad.addEventListener('pointerdown',e=>{
   e.preventDefault();
   if(owner!==null||guide.visible)return;
+  document.body.classList.remove('controls');
   const r=pad.getBoundingClientRect();
   cx=r.left+r.width/2;cy=r.top+r.height/2;
   pad.setPointerCapture(e.pointerId);owner=e.pointerId;
@@ -4661,6 +4675,12 @@ const guide=(()=>{
  for(const key in places)jump.add(new Option(key,key));
  function open(debug,pose){
   dev=debug;atlas.hidden=false;
+  document.body.classList.remove('controls');
+  // Shared driving code pauses while the paper map is open.
+  const link=shift.link,paths=town.exits(link),turns=[];
+  for(const dir of [-1,0,1])if(paths[dir])turns.push(['←','↑','→'][dir+1]+' '+paths[dir].name);
+  el('sign').textContent=link.name+' · '+(turns.join('   ')||'Dead end');
+  el('sign').hidden=false;
   for(const id of ['jump','hour','weather'])el(id).hidden=!dev;
   el('marker').innerHTML=dev?'<circle cx="'+pose.x+'" cy="'+pose.z+'" r="13" stroke="white" stroke-width="4" fill="#187cac"/>':'';
   if(dev)fit();else layout()
@@ -5673,10 +5693,16 @@ function cityCamera({T,train,scene,view,renderer,airPass,ground,U,tracks,cab,tai
   cab.position.set(x,y+.01,z);cab.visible=!inside;
   cab.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(right,normal,forward));
   tails.forEach(m=>m.opacity=braking?1:.58);
-  view.fov=Math.max(inside?49:34,Math.atan(1.08/view.aspect)*360/Math.PI);view.updateProjectionMatrix();
+  // Avoid the extreme wide angle of fitting the landscape shot into portrait.
+  const framing=inside||p.shot?1.08/view.aspect:Math.min(.62,1.08/view.aspect);
+  view.fov=Math.max(inside?49:34,Math.atan(framing)*360/Math.PI);view.updateProjectionMatrix();
   const back=inside?0:11.8,bz=z-back*dz;
-  view.position.set(x-back*dx,inside?y+1.38:Math.max(deck(x-back*dx,bz)+3.48,y-grade*dz*back+3.15),bz);
-  view.lookAt(x+dx*9,y+(inside?1.06:1.42)+grade*dz*9,z+dz*9);
+  view.position.set(x-back*dx,inside?y+1.38:Math.max(deck(x-back*dx,bz)+2.62,y-grade*dz*back+2.46),bz);
+  // Frame the rear tyres near the bottom even as the grade changes.
+  const rearHeight=y-grade*dz*2.35;
+  const pitch=Math.atan2(view.position.y-rearHeight,back-2.35)-Math.atan(Math.min(.38,.81*Math.tan(view.fov*Math.PI/360)));
+  const aim=inside?y+1.06+grade*dz*9:view.position.y-(back+9)*Math.tan(pitch);
+  view.lookAt(x+dx*9,aim,z+dz*9);
   if(!inside&&p.pan){
    view.rotateY(-p.pan*.31);
    view.rotateX(Math.abs(p.pan)*.08)
@@ -6646,5 +6672,15 @@ if(typeof connectOak==="undefined")makeCity();
  return car
 })();
 
+</script>
+<script>
+function toggleControls(){
+ if(!guide.visible)document.body.classList.toggle('controls')
+}
+el('view').addEventListener('click',toggleControls);
+addEventListener('keydown',e=>{
+ if(e.repeat||e.altKey||e.ctrlKey||e.metaKey||e.target.tagName==='SELECT')return;
+ if(e.key.toLowerCase()==='h')toggleControls()
+});
 </script>
 </body></html>
