@@ -66,7 +66,7 @@ nav{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 
 }
 </style></head><body>
-<canvas id="view"></canvas><output id="build" data-version="077e87bd"></output>
+<canvas id="view"></canvas><output id="build" data-version="dccee1d5"></output>
 <div id="dash" hidden aria-hidden="true">
 <svg viewBox="0 0 1280 192" preserveAspectRatio="none">
  <defs>
@@ -4018,9 +4018,8 @@ function makeCab(town){
  const links=town.roads.map(r=>r.a.links.find(l=>l.road===r));
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
  const approach=(v,goal,d)=>v+clamp(goal-v,-d,d);
- // Distances from street center to cab center, in metres. The body
- // reaches the drift before the center reaches the edge of the asphalt.
- const softEdge=5.75,snowLimit=softEdge+2.7;
+ // Bellhaven has wide sidewalks, narrow service lanes and rigid bridge rails.
+ function limit(r){return r.bridge?5.75:r.alley?5.4:r.name==='Oak Ter'?9.65:r.wharf?9.8:10.55}
  let x,z,yaw,speed,wheel,link,bank,spin,grip,depth;
  function jump(name){
   const p=town.places[name];
@@ -4039,7 +4038,7 @@ function makeCab(town){
    const d=(a-l.dx*s)**2+(b-l.dz*s)**2;
    // Use the union of the road corridors at junctions. Bridge rails
    // stay rigid even where their approach meets a snowy side street.
-   if(d<100)clearance=Math.max(clearance,(l.road.bridge?softEdge:snowLimit)-Math.sqrt(d));
+   if(d<144)clearance=Math.max(clearance,limit(l.road)-Math.sqrt(d));
    if(d<best){best=d;street=l;along=s}
   }
   return {street,along,clearance,distance:Math.sqrt(best)}
@@ -4087,14 +4086,25 @@ function makeCab(town){
   }
   const px=x+travel*Math.cos(heading),pz=z+travel*Math.sin(heading);
   const road=nearest(px,pz);
+  const pack=clamp(town.snowDepth??.18,0,1);
+  const l=road.street,edge=limit(l.road);
   if(road.clearance<0){
+   // Slide along a shallow drift on a glancing approach. A direct hit,
+   // a bridge rail or a deep bank still requires backing out.
+   const dot=l.dx*Math.cos(heading)+l.dz*Math.sin(heading);
+   if(!l.road.bridge&&pack<.6&&Math.abs(dot)>.55&&road.along>0&&road.along<l.len){
+    const side=Math.sign((pz-l.from.z)*l.dx-(px-l.from.x)*l.dz);
+    x=l.from.x+l.dx*road.along-side*l.dz*(edge-.08);
+    z=l.from.z+l.dz*road.along+side*l.dx*(edge-.08);
+    yaw=Math.atan2(l.dz*Math.sign(dot),l.dx*Math.sign(dot));
+    speed*=Math.abs(dot)*.92;wheel=bank=0;orient(road);return
+   }
    bank=Math.sign(speed);grip=.46;speed=0;wheel=0;return
   }
-  // Pack down the first layer of snow. Drag depends on penetration,
-  // so it never fights the driver backing out or permits tunneling.
-  const nextDepth=clamp((road.distance-softEdge)/(snowLimit-softEdge),0,1);
-  if(nextDepth>depth){
-   speed*=Math.exp(-2.4*(nextDepth*nextDepth-depth*depth));
+  const shoulder=Math.min(edge-1.5,7.4-1.65*pack);
+  const nextDepth=clamp((road.distance-shoulder)/(edge-shoulder),0,1);
+  if(nextDepth>depth&&!l.road.bridge){
+   speed*=Math.exp(-(.22+2.18*pack)*(nextDepth*nextDepth-depth*depth));
   }
   depth=nextDepth;
   grip=Math.min(1,grip+Math.abs(travel)*.45);
@@ -4772,7 +4782,7 @@ function heightsAir(T,renderer,view,U,lamps,panes,roomScene){
      float cone=exp(-1.48*a*a)*smoothstep(-.09,.26,h)*exp(-.29*max(h,0.));
      sum+=stepLen*eddy*(.59*cone+.31*exp(-length(hit)*1.85));
     }
-    cones+=sum*exp(-.016*length(src))*street[i].w;
+    cones+=sum*(street[i].y<4.?1.85:1.)*exp(-.016*length(src))*street[i].w;
    }
    gl_FragColor=vec4(vec2(warm,cones*sqrt(lights))*scatter*beams*min(density*1.15,1.5),mist,1.);
   }`);
@@ -5222,7 +5232,7 @@ function buildRail({T,shape,beam,iron,lit,lamps,dots,clear}){
 </script>
 <script>// One coordinate system, in metres. Large silhouettes stay resident. Street
 // furniture, masonry, vehicles and window lights share the Heights batches.
-function buildDistricts({T,U,scene,shader,ground,shape,branch,emit,lit,lamps,dots,stacks,rand}){
+function buildDistricts({T,U,scene,person,shader,ground,shape,branch,emit,lit,lamps,dots,stacks,rand}){
  const {roads,places}=town,iron=0x111719,brick=0x252324,snow=0x465052;
  const pi=Math.PI;
  function beam(a,b,w,color=iron){
@@ -5313,7 +5323,7 @@ function buildDistricts({T,U,scene,shader,ground,shape,branch,emit,lit,lamps,dot
  scene.add(new T.Mesh(geo,shader(`
  attribute float edge,endDistance;varying float end,border;varying vec3 p;varying vec2 st;
  void main(){border=edge;end=endDistance;p=position;st=uv;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,`
- varying float end,border;varying vec3 p; varying vec2 st;
+ uniform float pack;varying float end,border;varying vec3 p; varying vec2 st;
  void main(){
   vec2 q=p.xz-taxi.xz;
   float grit=fract(sin(dot(floor(p.xz*vec2(19.,9.)),vec2(73.41,29.7)))*7433.);
@@ -5324,10 +5334,14 @@ function buildDistricts({T,U,scene,shader,ground,shape,branch,emit,lit,lamps,dot
   vec3 col=mix(vec3(.103,.123,.129),vec3(.188,.21,.206),curb);
   if(st.x>50.)col=vec3(.155,.174,.175);
   else{
+   col+=vec3(.105,.116,.12)*pack*verge*smoothstep(border-4.8,border,abs(st.x)+grit*.5);
    float across=st.x+(border-1.55)*cos(3.14159*floor(st.y));
    float along=(fract(st.y)-.5)*36.;
    float pool=exp(-sq(across/5.)-sq(along/6.));
    col+=lights*vec3(.103,.083,.055)*(pool+.56*exp(-sq(across/.95)-sq(along/11.))*(.5+grit));
+   // Broken wet streaks below the lamps, subdued by settled snow.
+   float streak=exp(-sq(across/(.28+.55*grit))-sq(along/12.));
+   col+=vec3(.22,.15,.075)*streak*grit*(1.-pack)*lights;
    col+=verge*.088*vec3(1.)*exp(-sq((abs(st.x)-border-.08)/.27));
    if(border>9.){
     float stripe=(1.-smoothstep(.028,.07,abs(abs(st.x)-6.87)))*step(.26,fract(st.y*6.));
@@ -5466,10 +5480,9 @@ function buildDistricts({T,U,scene,shader,ground,shape,branch,emit,lit,lamps,dot
   }
   shape(x,6.6,0,.1,1.58,.085,lit(76));shape(x,6.6,0,.1,.088,1.12,lit(76))
  }
- function person(x,y,z,h=1.73){
-  shape(x,y+.42*h,z,.43,.84*h,.33,iron);
-  shape(x,y+.91*h,z,.28,.34,.28,iron,0,'head')
- }
+ // Eight-point wire stars and a pair of bundled-up shoppers.
+ for(let x=-355;x<400;x+=100)for(const k of [-1,1])
+  beam([x,6.21,-k*.39],[x,6.99,k*.39],.055,lit(72));
  // All addresses in the guide have a unique facade. Local positive v
  // points from the front window back into the property.
  for(const p of Object.values(places)){
@@ -5493,14 +5506,21 @@ function buildDistricts({T,U,scene,shader,ground,shape,branch,emit,lit,lamps,dot
    emit(x+11,y+2.06,facade-1.7,0,-1,4.78,1.72,3);
    for(let i=-8;i<=8;i++)box(i*.76,-.14,4.09,.08,.09,.12,lit(60))
   }else{
-  box(0,8,h/2-2.2,w,h+4,16,brick);
+  // Recess the shop floor so figures pass behind the mullions as the cab moves.
+  if(station)box(0,8,h/2-2.2,w,h+4,16,brick);
+  else{
+   box(0,9.25,h/2-2.2,w,h+4,13.5,brick);
+   box(0,1.25,1.64+h/2,w,h-3.28,2.5,brick);
+   box(0,1.1,.07,w,.58,2.82,brick);
+   for(const k of [-1,1])box(k*(w/2-.1),1.2,1.85,.2,3.1,2.6,brick)
+  }
   box(0,8,h,w+1,.44,17,iron);box(0,8,h+.26,w+.86,.1,16.93,snow);
   box(0,-1.2,3.65,w+1,.44,3.8,iron);
   box(0,-1.2,3.92,w+1,.1,3.76,snow);
   for(let i=-w/2+2;i<=w/2-1.9;i+=4){
-   box(i,-.12,1.85,3.86,2.83,.14,station?0x181b1a:lit(19+rand()*14));
+   box(i,station?-.12:2.38,1.85,3.86,2.83,.14,station?0x181b1a:lit(19+rand()*14));
    box(i,-2.33,3.38,.46,.12,.51,lit(56));
-   if(!station&&rand()<.6)person(x+i,y+.36,facade-side*.47,1.53+rand()*.25);
+   if(!station&&rand()<.6)person(x+i,y+.36,facade+side*1.22,1.53+rand()*.25,Math.round(i+w),true);
    for(let j=6;!station&&j<h-1;j+=3.7)box(i,-.1,j,1.64,2,.12,rand()<.5?lit(18):iron)
   }
   if(station){
@@ -5512,6 +5532,13 @@ function buildDistricts({T,U,scene,shader,ground,shape,branch,emit,lit,lamps,dot
   }else emit(x,y+1.86,facade-side*.3,0,-side,w,2.85,Math.round(w/4));
   for(let i=-w/2;i<=w/2;i+=4)box(i,-.33,1.81,.13,3.62,.22,iron);
   if(diner){
+   box(0,.47,.74,w,.8,.48,0x422a22);
+   box(0,.46,1.16,w,.095,.72,iron);
+   for(let j=-10;j<=10;j+=4){
+    box(j,.88,2.96,.032,.92,.032,iron);
+    box(j,.88,2.51,.58,.2,.58,lit(62),'tank');
+    box(j,.46,1.31,.14,.2,.14,0x987a57,'tank')
+   }
    box(0,-.28,1.01,w,.12,.68,iron);
    for(let j=-10;j<=10;j+=4)box(j,-.54,2.61,.43,.14,.31,lit(65));
   }
@@ -5537,7 +5564,10 @@ function buildDistricts({T,U,scene,shader,ground,shape,branch,emit,lit,lamps,dot
     box(u,-.3,3.4,1.2,.24,1.42,0x343130)
    }
    person(x-11,y,facade+3.24);person(x-12,y,facade+3,1.6);
-   person(x+8,y,facade+3);box(8.75,-3,.3,.7,.6,.36,iron)
+   person(x+8,y,facade+3,1.79,2);box(8.59,-3,.25,.65,.5,.32,iron);
+   box(8.59,-3,.55,.23,.12,.072,iron);
+   for(const u of [8.39,8.79])box(u,-3.17,.25,.033,.5,.028,0x45362d);
+   for(const u of [-16,-8,-4,4,8,16])box(u,-2.9,3.32,.94,.13,.72,lit(94))
   }
   if(diner){
    box(-18,-.4,3,6,.27,2.7,iron);
@@ -5555,9 +5585,13 @@ function buildDistricts({T,U,scene,shader,ground,shape,branch,emit,lit,lamps,dot
     for(const k of [-.32,0,.32])box(j+k,-1,8,.08,7.4-Math.abs(k)*3,.08,lit(47));
    }
   }
+  if(name==='Hale’s'){
+   person(x+2,y,facade-side*2.32,1.69,3,false,-.7);
+   person(x+.94,y,facade-side*2.54,1.83,4,false,.9)
+  }
   if(name==='Hale’s'||name==='Laurel House'){
-   box(5,-.67,1.75,2.38,2.96,1.42,iron,'fir');
-   for(let i=0;i<24;i++)box(5+(rand()-.5)*(1-i/24)*1.96,-1.1, .56+i*.1,.068,.075,.07,lit(62))
+   box(5,.96,1.75,2.38,2.96,1.42,iron,'fir');
+   for(let i=0;i<24;i++)box(5+(rand()-.5)*(1-i/24)*1.96,.21, .56+i*.1,.068,.075,.07,lit(62))
   }
   }
   // Alpha-cut lettering writes real depth for the volumetric pass.
@@ -5602,18 +5636,23 @@ function cityCamera({T,train,scene,view,renderer,airPass,ground,U,tracks,cab,tai
  let quality,weather,last;
  const stats=el('build');
  let frames=0,since=performance.now();
- if(matchMedia('(pointer:coarse)').matches)el('quality').selectedIndex=0;
+ const mobile=matchMedia('(pointer:coarse)').matches;
+ if(mobile)el('quality').selectedIndex=1;
  stats.textContent=stats.dataset.version;
  function resize(){
   quality=el('quality').selectedIndex;
   const scale=Math.min([.7,1,1.4][quality]*devicePixelRatio,[1024,1600,2400][quality]/Math.max(innerWidth,innerHeight));
   const w=Math.round(innerWidth*scale),h=Math.round(innerHeight*scale);
   view.aspect=w/h;view.updateProjectionMatrix();
+  U.flakeScale.value=mobile?Math.min(.48,.26*scale):1;
   renderer.setSize(w,h,false);U.res.value=h;airPass.resize(w,h,quality)
  }
  function conditions(){
   weather=el('weather').selectedIndex;
   const hour=el('hour').selectedIndex;
+  // Approximate the settled layer for each time and weather preview.
+  town.snowDepth=[.04,.18,.65][hour]*[.35,1,1.55][weather];
+  U.pack.value=Math.min(1,town.snowDepth);
   U.density.value=[.51,.8,1.21][weather];U.scatter.value=[1.1,.72,.48][hour];
   U.windows.value=[.42,.58,.24][hour];flakes.visible=weather!==0
  }
@@ -5679,7 +5718,7 @@ const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t)};
 const {ground,road,slope,halfWidth}=heightsProfile();
 let seed=27;
 const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
-const U={};
+const U={flakeScale:{value:1},pack:{value:0}};
 for(const name of ['level','density','scatter','beams','bloom','focus','aperture','softness','shadows','interior','roomHaze','lights','windows','clock','brake'])U[name]={value:0};
 U.taxi={value:new T.Vector3()};U.dir={value:new T.Vector2()};
 const shared=`
@@ -6106,6 +6145,42 @@ function glaze(x,y,z,w,h,angle,bounds=crestRoom){
  const m=new T.Matrix4().makeRotationY(angle);
  m.scale(new T.Vector3(w,h,1));m.setPosition(x,y,z);glassMatrices.push(m)
 }
+// Shared silhouette in local metres. Use the same batches as the furnishings.
+function person(x,y,z,height=1.73,style=Math.round(Math.abs(x*3+z)),inside=false,yaw=style%2?.72:-.86){
+ const k=height/1.73,c=Math.cos(yaw),s=Math.sin(yaw);
+ const coat=inside?[0x443128,0x574031,0x352821][style%3]:[0x11171b,0x221e20,0x1e2425][style%3];
+ const dark=inside?0x30241f:0x101416,skin=inside?0x664736:0x493930;
+ function part(u,v,b,w,h,d,color,type='head',angle=yaw){
+  shape(x+k*(c*u+s*b),y+k*v,z+k*(c*b-s*u),k*w,k*h,k*d,inside?room(color):color,angle,type)
+ }
+ function limb(a,b,r,color){
+  const [u,v,t]=b.map((n,i)=>n-a[i]);
+  const axis=new T.Vector3(c*u+s*t,v,c*t-s*u);
+  part(a[0]+u/2,a[1]+v/2,a[2]+t/2,r,axis.length()+.045,r,color,'tank',new T.Quaternion().setFromUnitVectors(up,axis.normalize()))
+ }
+ const long=!inside&&style%3!==1;
+ for(const sign of [-1,1]){
+  const foot=sign*(style%3===1?.16:.055);
+  limb([sign*.09,.83,0],[sign*.115,.085,foot],.145,dark);
+  part(sign*.115,.057,foot+.046,.16,.114,.27,dark,'box');
+  const elbow=[sign*.24,1.1,.045],gesture=inside&&sign===(style%2?1:-1);
+  const hand=gesture?[sign*.18,1.22,.3]:[sign*.19,.87,.145];
+  limb([sign*.17,1.37,0],elbow,.14,coat);limb(elbow,hand,.117,coat);
+  part(...hand,.11,.13,.11,inside?skin:dark)
+ }
+ part(0,long?.86:.98,0,.46,long?.68:.46,.32,coat,'tank');
+ part(0,1.22,0,.49,.49,.33,coat);
+ part(0,1.45,.012,.196,.18,.18,skin,'tank');
+ part(0,1.59,.026,.231,.295,.245,skin);
+ part(0,1.61,-.027,.258,inside&&style%2?.35:.258,.244,dark);
+ if(!inside){
+  const scarf=style%2?0x51332d:0x303334;
+  part(0,1.434,.028,.35,.115,.32,scarf,'tank');
+  part(-.09,1.25,.164,.095,.34,.044,scarf,'box');
+  part(0,1.72,0,.28,.15,.29,dark,style%2?'head':'tank');
+  part(0,1.666,.02,style%2?.29:.41,.036,style%2?.3:.43,dark,'tank')
+ }
+}
 function gathering(cx,cy,cz,scale,side,lot){
  function form(u,h,b,w,r,d,color,type='box'){
   shape(cx+u*scale*side,cy+h*scale,cz+b*scale,w*scale,r*scale,d*scale,room(color),0,type)
@@ -6114,12 +6189,7 @@ function gathering(cx,cy,cz,scale,side,lot){
   [[-.45,.93,.25],[.48,1.04,1.14],[1.23,.67,.05]];
  for(const [i,[u,k,b]] of people.entries()){
   if(i===2&&lot%2)continue;
-  const depth=b+.16*(lot%3),coat=i===1?0x553c2a:0x36281f;
-  for(const leg of [-1,1])form(u+leg*.083*k,.34*k,depth,.137*k,.68*k,.18*k,coat);
-  form(u,.91*k,depth,.42*k,.74*k,.29*k,coat,'head');
-  form(u,.76*k,depth,.33*k,.41*k,.23*k,coat);
-  form(u,1.35*k,depth,.255*k,.32*k,.26*k,coat,'head');
-  form(u+(i===0?.202:-.202)*k,.94*k,depth,.135*k,.46*k,.17*k,coat,'head')
+  person(cx+u*scale*side,cy,cz+(b+.16*(lot%3))*scale,1.51*k*scale,lot+i,true,(i===0?1:-1)*side*.94)
  }
  for(let j=0;j<4;j++)form(-1.66,.37+j*.34,.47,1.17-.21*j,.89,1.17-.21*j,0x20291e,'fir');
  for(let j=0;j<21;j++){
@@ -6252,7 +6322,7 @@ for(let i=0;i<14;i++){
  U.posts.value.push(new T.Vector2(u,z));
  dots.push(u,y+8.63,z,-.12);
 }
-const express=integrated&&buildDistricts({T,U,scene,shader,ground,shape,branch,emit,lit,lamps,dots,stacks,rand});
+const express=integrated&&buildDistricts({T,U,scene,person,shader,ground,shape,branch,emit,lit,lamps,dots,stacks,rand});
 bake(scene);
 let train;
 if(integrated){
@@ -6320,13 +6390,13 @@ const snowGeo=new T.BufferGeometry(),snow=new Float32Array(8200*3);
 for(let i=0;i<snow.length;i++)snow[i]=rand()*42;
 snowGeo.setAttribute('position',new T.BufferAttribute(snow,3));
 const flakes=new T.Points(snowGeo,shader(`
- uniform float res;
+ uniform float res,flakeScale;
  varying float fade;
  void main(){
   vec4 mv=modelViewMatrix*vec4(position,1.);
   gl_Position=projectionMatrix*mv;
   float d=max(1.,-mv.z);
-  gl_PointSize=clamp(res*.096/d,1.65,6.);
+  gl_PointSize=max(1.,flakeScale*clamp(res*.096/d,1.65,6.));
   fade=smoothstep(.8,4.,d)*(1.-smoothstep(21.,40.,d));
  }`,`varying float fade;void main(){
  float a=1.-smoothstep(.08,.5,length(gl_PointCoord-.5));
