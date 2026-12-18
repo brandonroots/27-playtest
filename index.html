@@ -100,7 +100,7 @@ body:not(.controls) :is(nav,#stops,#build,#curb){display:none}
 .editing canvas{cursor:move}
 @media(pointer:coarse){#director input:not([type=range]){font-size:16px!important}#director button{min-height:36px}}
 </style></head><body>
-<canvas id="view"></canvas><output id="build" data-version="a3b851b3"></output>
+<canvas id="view"></canvas><output id="build" data-version="7d75b00a"></output>
 <div id="dash" hidden aria-hidden="true">
 <svg viewBox="0 0 1280 192" preserveAspectRatio="none">
  <defs>
@@ -5311,7 +5311,7 @@ function heightsTracks(T,scene,shader,surface){
 </script>
 <script>// All three road decks rise from grade. Keep the west through-truss
 // enclosed and the central and east crossings open to the valley.
-function buildRail({T,shape,beam,iron,lit,lamps,dots,clear}){
+function buildRail({pendant,T,shape,beam,iron,lit,lamps,dots,clear}){
  const {spans,lift,lines}=riverfront;
  const girder=0x1a2021,stone=0x303233;
  for(const [x] of spans){
@@ -5333,8 +5333,7 @@ function buildRail({T,shape,beam,iron,lit,lamps,dots,clear}){
   for(let z=238;z<=392;z+=14){
    const y=lift(x,z);
    shape(x,y+9.45,z,15,.65,.64,iron);
-   shape(x,y+9.01,z,1,1,1,iron,0,'shade');
-   shape(x,y+8.84,z,.62,.09,.62,lit(52));lamps.push(new T.Vector3(x,y+8.79,z));
+   pendant(x,y+8.79,z,52);
    for(const s of [-1,1]){
     const u=x+s*7.19;
     town.solids.add('post',u,z,.57,.61);
@@ -5667,7 +5666,7 @@ function nightTraffic({T,shape,bake,scene,halo,U}){
 </script>
 <script>// One coordinate system, in metres. Large silhouettes stay resident. Street
 // furniture, masonry, vehicles and window lights share the Heights batches.
-function buildDistricts({T,U,scene,person,shader,ground,shape,branch,emit,lit,lamps,dots,stacks,rand}){
+function buildDistricts({streetLamp,pendant,T,U,scene,person,shader,ground,shape,branch,emit,lit,lamps,dots,stacks,rand}){
  const {roads,places}=town,iron=0x111719,brick=0x252324,snow=0x465052;
  const pi=Math.PI;
  function beam(a,b,w,color=iron){
@@ -5727,10 +5726,7 @@ function buildDistricts({T,U,scene,person,shader,ground,shape,branch,emit,lit,la
    const x=a.x+s*dx-side*dz*reach,z=a.z+s*dz+side*dx*reach,y=ground(z)+riverfront.lift(x,z);
    const u=x+side*dz*2,v=z-side*dx*2;
    if(r.name!=='Mill Bridge'&&!(z>129&&z<131&&x>46&&x<90)&&!(z>228&&z<231&&x>260&&x<375)){
-    town.solids.add('post',x,z,.16,.16);
-    shape(x,y+h/2,z,.16,h,.16,iron);beam([x,y+h,z],[u,y+h,v],.16);
-    shape(u,y+h-.14,v,1,1,1,iron,0,'shade');
-    shape(u,y+h-.33,v,.63,.08,.63,lit(78));lamps.push(new T.Vector3(u,y+h-.36,v));
+    streetLamp(x,y,z,u,y+h-.36,v,78);
     dots.push(u,y+h-.37,v,-.12)
    }
   }
@@ -5973,7 +5969,7 @@ function buildDistricts({T,U,scene,person,shader,ground,shape,branch,emit,lit,la
    shape(x-5*dx,y+h,z-5*dz,1.46,3.21,1.44,0x352828,angle)
   }
  }
- const express=buildRail({T,shape,beam,iron,lit,lamps,dots,clear});
+ const express=buildRail({pendant,T,shape,beam,iron,lit,lamps,dots,clear});
  // Christmas spans along Main. Drooping wires, pin lights and a star at centre.
  for(let x=-355;x<400;x+=100){
   for(let j=-10;j<=10;j++){
@@ -5998,13 +5994,9 @@ function buildDistricts({T,U,scene,person,shader,ground,shape,branch,emit,lit,la
   beam(point(i),point(i+1),.032);
   if(i>4&&i<15)shape(...point(i),.082,.12,.082,lit(54))
  }
- function lamp(x,z,reach){
-  town.solids.add('post',x,z,.16,.16);
-  shape(x,3.48,z,.16,6.96,.16,iron);shape(x+reach/2,6.88,z,Math.abs(reach),.14,.14,iron);
-  shape(x+reach,6.71,z,1,1,1,iron,0,'shade');shape(x+reach,6.52,z,.63,.08,.63,lit(93));
-  lamps.push(new T.Vector3(x+reach,6.48,z))
- }
- lamp(91,130,-1.68);lamp(-37,-9.85,1.65);
+ streetLamp(91,0,130,91-1.68,6.48,130,93);
+ streetLamp(-37,0,-9.85,-37+1.65,6.48,-9.85,93);
+
  // All addresses in the guide have a unique facade. Local positive v
  // points from the front window back into the property.
  for(const p of Object.values(places)){
@@ -6842,6 +6834,10 @@ const solids=shader(`
   col*=.77+.29*max(0.,dot(n,vec3(-.45,.73,-.51)))+.11*max(0.,n.y);
  }
  float glow=max(0.,col.r-1.);
+ #ifdef LAMP_GLASS
+ // Let the bulb read through the glass without a separate light or sprite.
+ glow*=.69+.39*exp(-85.*dot(local.xz,local.xz));
+ #endif
  if(glow>0.)col=vec3(.21,.15,.085);
  shade=instanceColor.b>=2.?roomShade(p,instanceColor):mist(p,col,glow);
  gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
@@ -6950,17 +6946,25 @@ function fascia(radius){
  return new T.ExtrudeGeometry(path,{depth:.92,bevelThickness:.04,bevelSize:.002,bevelSegments:2,curveSegments:5})
   .translate(0,0,-.46).rotateX(-Math.PI/2)
 }
+// Turned profiles share one mesh per part across the street grid.
+const turned=(points,n)=>new T.LatheGeometry(points.map(([r,y])=>new T.Vector2(r,y)),n);
 const models={
+ standard:turned([[.123,-.045],[.123,.083],[.115,.092],[.083,.099],[.079,.11],[.069,1],[.067,1.012],[0,1.012]],10),
+ shade:turned([[.333,.024],[.365,.024],[.365,.044],[.347,.062],[.302,.143],[.211,.234],[.117,.33],[.087,.381],[.087,.527],[.074,.547],[0,.547]],20),
+ lens:turned([[0,-.012],[.11,-.006],[.28,.016],[.339,.026],[.339,.05],[0,.05]],20),
  canopy:fascia(.058),ledge:fascia(.028),
  coat:coachwork([[0,.88,.87,0],[.028,1,1,0],[.42,.824,.85,0],[.69,.845,.95,0],[.81,.93,.96,0],[.91,.865,.82,0],[.965,.65,.67,0],[1,.35,.5,0]],16,.85),
  panelVan:coachwork([[0,1,1,0],[.85,.99,.98,0],[.97,.962,.92,0],[1,.914,.79,0]]),
- box:unit,tank:new T.CylinderGeometry(.5,.5,1,14),shade:new T.CylinderGeometry(.19,.46,.34,16),tree:trunk,head:new T.SphereGeometry(.5,8,6),fir:new T.ConeGeometry(.5,1,9),
+ box:unit,tank:new T.CylinderGeometry(.5,.5,1,14),tree:trunk,head:new T.SphereGeometry(.5,8,6),fir:new T.ConeGeometry(.5,1,9),
  tire:new T.CylinderGeometry(.5,.5,1,20).rotateX(Math.PI/2),
  body:coachwork([[0,.951,.92,0],[.12,.995,.99,0],[.86,1,1,0],[.975,.983,.96,0],[1,.904,.806,.01]],24,.255),
  sedan:coachwork([[0,1,1,0],[.8,.68,.87,.03],[1,.57,.76,.035]]),
  wagon:coachwork([[0,1,1,0],[.84,.84,.92,-.048],[1,.78,.81,-.06]]),
  drift:coachwork([[0,.94,.95,0],[.29,1,1,0],[.78,.94,.92,.005],[1,.68,.61,-.03]]),
  cap:coachwork([[0,1,1,0],[1,.84,.86,0]])};
+const lampGlass=solids.clone();
+lampGlass.uniforms=U;
+lampGlass.defines={LAMP_GLASS:1};
 const groups=[];
 function bake(parent){
  for(const {type,detail,list} of chunks.values()){
@@ -6970,7 +6974,7 @@ function bake(parent){
    geometry.setAttribute('origin',new T.InstancedBufferAttribute(new Float32Array(list.flatMap(item=>item[2].slice(0,4))),4));
    geometry.setAttribute('carport',new T.InstancedBufferAttribute(new Float32Array(list.map(item=>item[2][4]||0)),1))
   }
-  const mesh=new T.InstancedMesh(geometry,building?facades:solids,list.length);
+  const mesh=new T.InstancedMesh(geometry,building?facades:type==='lens'?lampGlass:solids,list.length);
   list.forEach(([m,col],i)=>{mesh.setMatrixAt(i,m);mesh.setColorAt(i,col)});
   mesh.computeBoundingSphere();
   if(list[0][3]){
@@ -7341,6 +7345,26 @@ function gathering(cx,cy,cz,scale,side,lot){
 }
 // Overlook living room. The mullions, people and back wall occupy different planes.
 const lamps=[],panes=[];
+// The origin is the underside of the reflector, also the fog source.
+function pendant(x,y,z,power){
+ shape(x,y,z,1,1,1,0x121718,0,'shade');
+ shape(x,y,z,1,1,1,lit(power),0,'lens');
+ lamps.push(new T.Vector3(x,y,z))
+}
+function streetLamp(x,y,z,u,lightY,v,power){
+ const iron=0x13191a,top=lightY+.468;
+ const dir=new T.Vector3(u-x,0,v-z),len=dir.length();
+ const rotation=new T.Quaternion().setFromUnitVectors(up,dir.normalize());
+ obstacles?.add('post',x,z,.24,.24);
+ shape(x,y,z,1,top-y,1,iron,0,'standard');
+ shape((x+u)/2,top,(z+v)/2,.103,len,.103,iron,rotation,'tank');
+ // Short cast socket and diagonal haunch at the mast.
+ shape(x+dir.x*.114,top,z+dir.z*.114,.135,.145,.135,iron,rotation,'tank');
+ const brace=dir.multiplyScalar(.205);brace.y=.17;
+ shape(x+brace.x/2,top-.085,z+brace.z/2,.064,brace.length(),.064,iron,
+  new T.Quaternion().setFromUnitVectors(up,brace.normalize()),'tank');
+ pendant(u,lightY,v,power)
+}
 obstacles?.add('wall',hx,hz,13.6,6);
 function emit(x,y,z,nx,nz,w,h,count){
  panes.push({center:new T.Vector4(x,y,z,w*.5),axis:new T.Vector4(nx,nz,h*.5,count)})
@@ -7451,18 +7475,13 @@ glassMatrices.forEach((m,i)=>glazing.setMatrixAt(i,m));
 roomScene.add(glazing);
 for(let i=0;i<14;i++){
  // Match the iron pole, reach and flared shade in city/world.js.
- const side=i%2?1:-1,iron=0x141a1b;
+ const side=i%2?1:-1;
  let z=c.z+69+i*27;
  const offset=(z-c.z-52-(side>0?10:0)+12)%24-12;
  if(offset>=1&&offset<=9)z+=(offset<5?0:10)-offset;
  if(integrated&&(Math.abs(z-f.z)<14||z>n3.z-14)){U.posts.value.push(new T.Vector2(9000,9000));continue}
  const x=road(z)+side*7.4,y=ground(z),u=x-side*2;
- obstacles?.add('post',x,z,.16,.16);
- shape(x,y+4.5,z,.16,9,.16,iron);
- shape(x-side,y+9,z,2.2,.2,.18,iron);
- shape(u,y+8.87,z,1,1,1,iron,0,'shade');
- shape(u,y+8.68,z,.58,.07,.78,lit(78));
- lamps.push(new T.Vector3(u,y+8.66,z));
+ streetLamp(x,y,z,u,y+8.66,z,78);
  U.posts.value.push(new T.Vector2(u,z));
  dots.push(u,y+8.63,z,-.12);
 }
@@ -7481,7 +7500,7 @@ if(integrated){
  shape(x+.16,y+.247,z+.41,.29,.49,.54,0x2d221c);
  shape(x+.16,y+.51,z+.41,.081,.1,.18,0x46392c)
 }
-const express=integrated&&buildDistricts({T,U,scene,person,shader,ground,shape,branch,emit,lit,lamps,dots,stacks,rand});
+const express=integrated&&buildDistricts({streetLamp,pendant,T,U,scene,person,shader,ground,shape,branch,emit,lit,lamps,dots,stacks,rand});
 bake(scene);
 if(breathers.length){
  const breath=new T.BufferGeometry();
