@@ -100,7 +100,7 @@ body:not(.controls) :is(nav,#stops,#build,#curb){display:none}
 .editing canvas{cursor:move}
 @media(pointer:coarse){#director input:not([type=range]){font-size:16px!important}#director button{min-height:36px}}
 </style></head><body>
-<canvas id="view"></canvas><output id="build" data-version="ac741d0a"></output>
+<canvas id="view"></canvas><output id="build" data-version="90aae998"></output>
 <div id="dash" hidden aria-hidden="true">
 <svg viewBox="0 0 1280 192" preserveAspectRatio="none">
  <defs>
@@ -4344,6 +4344,25 @@ function downtown({glaze,room,shape,beam,lit,emit,dots,lamps,T,iron,snow,rand}){
   box(0,h-.28,depth/2,w+.41,.65,depth+.7,iron);
   box(0,h+.1,depth/2,w+.34,.16,depth+.58,snow);
   box(0,3.89,-.3,w,.39,.78,iron);
+  // Step the upper floors back from Main and the mouth of Grant.
+  // Use the existing lots, leaving sightlines through each crossing.
+  const main=Math.abs(z)<15&&Math.abs(x)<182;
+  const grant=z< -140&&Math.abs(x-200)<83;
+  if(main||grant){
+   const rise=main?9+Math.floor(9*(1+Math.sin(x*.121))):19+Math.floor(11*(1+Math.cos(x*.135)));
+   const inset=main?2.4:3.5,span=w-1.3,run=Math.min(depth-5,25);
+   const face=inset+run/2;
+   box(0,h+rise/2,face,span,rise,run,0x212629);
+   box(0,h+rise,face,span+.6,.72,run+.61,iron);
+   box(0,h+rise+2.1,face,span*.72,4.2,run*.75,0x242728);
+   for(let u=-span/2+1;u<span/2;u+=3.6){
+    box(u,h+rise/2,inset-.16,.5,rise,.35,0x191e21);
+    if(u+3<span/2)for(let y=2.1;y<rise-1;y+=3.45){
+     const on=Math.sin(x*18+u*9.3+y*4.8)>.84;
+     box(u+1.78,h+y,inset-.07,1.32,1.92,.15,on?lit(9):0x11191c,'window')
+    }
+   }
+  }
   const bays=Math.max(2,Math.round(w/4.25)),pitch=w/bays;
   for(let j=0;j<bays;j++){
    const u=(j+.5)*pitch-w/2,open=rand()<.43;
@@ -4653,7 +4672,7 @@ makeCab=function(graph){
   'Press Alley':['press1','press2',.18], 'Stage Lane':['stage3','stage2',.15],
   'Wharf Road':['wharf28','wharf29',.5], 'West junction':['wharf41','wharf40',.5],
   'Center Street':['press2','m2',.38], 'Main Street':['m1','m2',.7], 'Union Station':['v3','v4',.46],
-  'Star Diner':['k2','k3',.195], 'Viaduct':['v1','v2',.15],
+  'Star Diner':['k2','k3',.195], 'Viaduct':['v2','v1',.12],
   'Center Bridge':['v2','r2',.34], 'Union rail yard':['v3','v4',.55],
   'River overlook':['v0','v1',.68], 'Station forecourt':['v4','v3',.72], 'Market elevated':['k2','k3',.16],
   'Mill Bridge':['v0','r0',.28], 'The Flats':['r0','r1',.34],
@@ -4711,7 +4730,9 @@ makeCab=function(graph){
   }
  });
  const initial=typeof window==='undefined'?null:new URLSearchParams(location.search).get('scene');
- cab.jump('view/'+(/^[1-4]$/.test(initial)?Object.keys(studies)[Number(initial)-1]:'The Heights'));
+ const start=/^[1-4]$/.test(initial)?Object.keys(studies)[Number(initial)-1]:
+  Object.keys(sites).find(name=>name===initial)||'The Heights';
+ cab.jump('view/'+start);
  if(typeof thumbDrive==="function"&&matchMedia("(pointer:coarse)").matches)thumbDrive(cab);
  const advance=cab.step;cab.step=(dt,keys)=>{if(!graph.cinema?.editing)advance(dt,keys)}
  return cab
@@ -4875,7 +4896,7 @@ function heightsAir(T,renderer,view,U,lamps,panes,roomScene){
     uniform vec3 taxi;uniform vec4 street[24];uniform int streetCount;
     uniform vec4 glass[32],facing[32];
     uniform int paneCount;
-    uniform float driverEye,cutaway,exposure,cityNight,clock,scatter,density,level,interior,lights,beams,bloom,pitch,steps,focus,aperture,softness;
+    uniform float visibilityWeight,visibility,driverEye,cutaway,exposure,cityNight,clock,scatter,density,level,interior,lights,beams,bloom,pitch,steps,focus,aperture,softness;
     float sq(float x){return x*x;}
     float hash(vec2 p){return fract(52.982*fract(dot(p,vec2(.06711,.00584))));}
     vec3 rayAt(){return mat3(pose)*(rays*vec4(v*2.-1.,1.,1.)).xyz;}
@@ -4984,7 +5005,13 @@ function heightsAir(T,renderer,view,U,lamps,panes,roomScene){
    vec3 vol=.25*(texture2D(lightTex,v+px).rgb+texture2D(lightTex,v-px).rgb+
                  texture2D(lightTex,v+vec2(px.x,-px.y)).rgb+texture2D(lightTex,v+vec2(-px.x,px.y)).rgb);
    float d=max(0.,depthAt()-cutaway);
-   float fog=1.-exp(-density*(vol.b+.004*min(80.,max(0.,d-30.))));
+   // Sample the street ahead, starting beyond any cinematic near clip.
+   // Feather the denser downtown air across the approaches and riverfront.
+   vec2 streetPos=pose[3].xz+rayAt().xz*(cutaway+min(55.,d*.65));
+   float downtown=(1.-smoothstep(370.,510.,abs(streetPos.x)))*
+                  (1.-smoothstep(145.,290.,abs(streetPos.y+25.)));
+   float haze=cityNight*(.23+.52*downtown)*smoothstep(16.,98.,d);
+   float fog=1.-exp(-density*(vol.b+haze+.004*min(80.,max(0.,d-30.))));
    vec3 tint=mix(vec3(.13,.167,.176),vec3(.222,.279,.283),smoothstep(18.,95.,d));
    vec3 col=mix(raw*.84,tint,fog*.65);
    col+=cityNight*vec3(.018,.029,.031)*smoothstep(20.,125.,d);
@@ -4998,6 +5025,25 @@ function heightsAir(T,renderer,view,U,lamps,panes,roomScene){
     float behind=smoothstep(485.,573.,eye.z+d*rayAt().z);
     float glow=(.28*core+.21*veil)*(.14+.86*behind);
     col+=vec3(.103,.079,.049)*(1.+.39*cityNight)*glow*scatter*lights*min(1.,density*1.6);
+   }
+   // Once visibility runs out, sky, emissive windows and silhouettes
+   // converge to the same air colour. Only the viewing angle sets its gradient.
+   if(cityNight>.5){
+    vec2 origin=eye.xz+rayAt().xz*cutaway;
+    float core=(1.-smoothstep(360.,510.,abs(origin.x)))*
+               (1.-smoothstep(145.,310.,abs(origin.y+25.)));
+    float dense=smoothstep(.85,1.85,density);
+    // Longer visibility over the river lets the last few bays dissolve.
+    float riverside=smoothstep(143.,222.,origin.y)*(1.-smoothstep(375.,460.,origin.y));
+    float automatic=mix(mix(310.,91.,core),142.,riverside)*.8/max(.05,density);
+    float limit=max(44.,automatic);
+    float strength=max(max(core,riverside)*smoothstep(.05,.42,density),dense);
+    float depth=d*length(rayAt());
+    float fade=strength*smoothstep(.24*limit,limit,depth);
+    if(visibility>0.)fade=mix(fade,smoothstep(.24*visibility,visibility,depth),visibilityWeight);
+    vec3 horizon=mix(vec3(.165,.192,.203),vec3(.238,.281,.283),
+                     exp(-sq(ray.y/.18)))*(.84+.20*scatter);
+    col=mix(col,horizon,fade);
    }
    // Amber bounce from low fixtures, blue-grey skylight in the shadows.
    col+=vol.r*vec3(1.,.766,.529)+vol.g*vec3(.98,.915,.765);
@@ -5349,7 +5395,9 @@ function buildRail({pendant,T,shape,beam,iron,lit,lamps,dots,clear}){
   for(let z=238;z<=392;z+=14){
    const y=lift(x,z);
    shape(x,y+9.45,z,15,.65,.64,iron);
-   pendant(x,y+8.79,z,52);
+   // Dropped pendants and paired knee braces repeat into the mist.
+   shape(x,y+8.59,z,.084,1.37,.084,iron);
+   pendant(x,y+7.88,z,68);
    for(const s of [-1,1]){
     const u=x+s*7.19;
     town.solids.add('post',u,z,.57,.61);
@@ -5358,6 +5406,9 @@ function buildRail({pendant,T,shape,beam,iron,lit,lamps,dots,clear}){
     if(z===392)continue;
     const next=lift(x,z+14);
     beam([u,y+9.45,z],[u,next+9.45,z+14],.58);
+    beam([x+2.8*s,y+9.09,z],[x+2.8*s,next+9.09,z+14],.17);
+    beam([u,y+5.9,z],[u-3.52*s,y+9.45,z],.21);
+    shape(u,y+1.29,z,.81,.34,.93,stone);
     beam([u,y+.12,z],[u,next+9.45,z+14],.51);
     beam([u,y+9.45,z],[u,next+.12,z+14],.51);
     beam([u,y+9.45,z],[x-s*7.19,next+9.45,z+14],.23)
@@ -5381,6 +5432,26 @@ function buildRail({pendant,T,shape,beam,iron,lit,lamps,dots,clear}){
     }
    }
    for(let t=-2;t<=2;t++)part(0,top+.037,.21,.11,2.6,0x38322a,t);
+   // Closely spaced masonry bays frame the view west on Viaduct Ave
+   // and the oblique crossing behind the diner. Leave bridge mouths open.
+   const arcade=(name==='Bell River'&&x>=-400&&x<=200)||
+                (name==='Passenger'&&x>=-180&&x<=180);
+   if(arcade){
+    for(const s of [-1,1]){
+     part(s*2.87,11.54,length+.06,1.12,.56,iron);
+     part(s*3.11,12.76,length+.06,.18,.29,stone)
+    }
+    if(x%20||!clear(x,z,14))continue;
+    shape(x,4.15,z,3.36,13.1,5.34,stone);
+    shape(x,.55,z,4.16,1.56,5.98,girder);
+    shape(x,10.68,z,6.85,1.32,6.03,stone);
+    for(const side of [-1,1]){
+     for(const face of [-1,1])
+      beam([x+side*1.25,8.08,z+face*2.26],[x+side*4.73,11.43,z+face*2.26],.94,stone);
+     shape(x,10.02,z+side*2.84,5.28,.23,.33,girder)
+    }
+    continue
+   }
    if(i%6!==3||!clear(x,z,13))continue;
    if(name==='Mill cutoff'&&z>250&&z<392){
     // Lattice bents face across the track, perpendicular to the local tangent.
@@ -5831,6 +5902,7 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,shader,g
     if(dot(delta,delta)>400.)continue;
     vec2 u=passing[i].zw;
     float along=dot(delta,u),crossing=abs(dot(delta,vec2(-u.y,u.x)));
+    col*=1.-.74*exp(-sq(along/2.22)-sq(crossing/1.08));
     float mark=exp(-sq((crossing-.68)/(.31+.13*grit)));
     vec2 reflectedLamp=delta+(p.xz-cameraPosition.xz)*(.63/max(.37,cameraPosition.y-p.y));
     float lateral=abs(dot(reflectedLamp,vec2(-u.y,u.x)))+.18*ripple.x;
@@ -6026,8 +6098,52 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,shader,g
   }
  }
  const express=buildRail({pendant,T,shape,beam,iron,lit,lamps,dots,clear});
+ // The parcels hall steps down to the west. Its platform roof and the
+ // receding line of lamps share the datum of the station entrance.
+ for(let i=0;i<9;i++){
+  const x=284-i*8,h=i<3?14.6:i<7?11.8:8.5;
+  town.solids.add('wall',x,200,8,16);
+  shape(x,h/2,200,8,h,16,brick);
+  shape(x,h,200,8,.56,16.7,iron);
+  shape(x,h+.32,200,8,.11,16.66,snow);
+  shape(x,1.81,208.08,5.85,3.54,.18,iron);
+  for(const u of [-2,0,2]){
+   shape(x+u,6.27,208.06,1.66,2.38,.2,i%3===1?lit(8):0x181e20,0,'window');
+   shape(x+u,6.35,208.18,1.71,.09,.08,iron)
+  }
+  shape(x-3.82,h*.48,208.22,.52,h*.96,.52,0x262324);
+  shape(x,3.65,209.47,8,.29,3.68,iron);
+  shape(x,3.84,209.47,8,.09,3.66,snow);
+  beam([x-3.8,2.35,208.43],[x-3.8,3.56,210.94],.15);
+  if(i%2===0){
+   shape(x,3.39,210.64,.52,.12,.52,lit(52),0,'tank');
+   lamps.push(new T.Vector3(x,3.3,210.64))
+  }
+ }
+ // Boiler houses, stacks and a rooftop tank break the far edges of the
+ // station, diner and viaduct views. All sit between the rail reservations.
+ for(const [x,z,w,h] of [[238,196,29,17],[35,183,34,19],[-135,190,44,16],[-276,190,57,22]]){
+  shape(x,h/2,z,w,h,12,0x212426);
+  town.solids.add('wall',x,z,w,12);
+  shape(x,h,z,w+.56,.52,12.57,iron);
+  const chimneys=x===238?[7,10,5]:[12,16,10];
+  for(const [i,rise] of chimneys.entries()){
+   const u=x-w*.36+i*4.4,top=h+rise;
+   shape(u,h+rise/2,z,1.68,rise,1.68,0x282524,0,'tank');
+   shape(u,top-.49,z,2.03,.61,2.03,iron,0,'tank');
+   if(i===1)stacks.push([u,top,z])
+  }
+  const tx=x+w*.29;
+  for(const a of [-2,2])for(const b of [-2,2])
+   shape(tx+a,h+2,z+b,.25,4,.25,iron);
+  shape(tx,h+6.34,z,5.65,4.86,5.65,iron,0,'tank');
+  shape(tx,h+9.57,z,7.2,1.76,7.2,iron,0,'fir')
+ }
  // Christmas spans along Main. Drooping wires, pin lights and a star at centre.
- for(let x=-355;x<400;x+=100){
+ const spans=[];
+ for(let x=-355;x<400;x+=50){
+  if(Math.abs(x-Math.round(x/200)*200)<12)continue;
+  spans.push(x);
   for(let j=-10;j<=10;j++){
    const z=j*1.05,y=6.3+.016*z*z;
    if(j<10)beam([x,y,z],[x,6.3+.016*(z+1.05)**2,z+1.05],.035);
@@ -6036,7 +6152,7 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,shader,g
   shape(x,6.6,0,.1,1.58,.085,lit(76));shape(x,6.6,0,.1,.088,1.12,lit(76))
  }
  // Eight-point wire stars and a pair of bundled-up shoppers.
- for(let x=-355;x<400;x+=100)for(const k of [-1,1])
+ for(const x of spans)for(const k of [-1,1])
   beam([x,6.21,-k*.39],[x,6.99,k*.39],.055,lit(72));
  // Hanging signal on Main and a short string of bulbs over Market.
  for(const x of [-53,47]){
@@ -6045,6 +6161,9 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,shader,g
   for(const s of [-1,1])for(let j=0;j<3;j++)
    shape(x+s*.241,6.4-j*.42,-3,.104,.37,.37,j?0x252221:0xff3924,0,'head')
  }
+ // The east end ties into the existing mast. The other sits on the diner roof.
+ shape(63,5.89,130,.1,3.62,.1,iron);
+ beam([89,7.66,130],[91,6.94,130],.04);
  for(let i=0;i<20;i++){
   const point=k=>[63+k*1.3,6.26+.014*(k-10)**2,130];
   beam(point(i),point(i+1),.032);
@@ -6330,10 +6449,10 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,shader,g
 <script>// Horizontal 36 mm gate. The matte crops the vertical field without stretching it.
 const filmGate=2.39;
 const cinemaStops=[
- {name:'Star Diner',x:73,z:120,rx:22,rz:9,eye:[93,1.32,56],aim:[72,6.45,130],mm:63,near:60,focus:73},
+ {name:'Star Diner',x:73,z:120,rx:22,rz:9,eye:[108,1.29,64],aim:[73,6.51,131],mm:60,near:62,focus:75},
  {name:'Main Street',x:-32,z:0,rx:20,rz:9,eye:[-14.4,1.14,-2.6],aim:[-48,2.82,-7.35],mm:35,near:.18,focus:27},
  {name:'The Heights',x:223,z:-506,rx:9,rz:12,eye:[228,63.6,-538],aim:[225,58.65,-489],mm:43,near:.18,focus:31},
- {name:'Union Station',x:309,z:220,rx:24,rz:9,eye:[377,1.54,276],aim:[309,8.04,213],mm:73,near:78,focus:90}
+ {name:'Union Station',x:309,z:220,rx:24,rz:9,eye:[392,1.46,254],aim:[306,8.14,211],mm:69,near:66,focus:94}
 ];
 function cinemaRig(T,view,U,deck){
  const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x)),smooth=x=>x*x*(3-2*x);
@@ -6356,7 +6475,7 @@ function cinemaRig(T,view,U,deck){
  function preset(i){
   const s=cinemaStops[i];
   end.position.set(...s.eye);end.lookAt(...s.aim);
-  return {...read(end),mm:s.mm,near:s.near,focus:s.focus,aperture:.78,softness:.35,exposure:.14,
+  return {...read(end),mm:s.mm,near:s.near,focus:s.focus,aperture:0,visibility:0,softness:.21,exposure:.14,
    density:[.45,.65,.68,.48][i],scatter:.77,level:37,beams:i===1?.84:i===3?1.54:1.3,bloom:.12,dash:i===1,gate:true}
  }
  function pose(camera,s){
@@ -6445,6 +6564,9 @@ function cinemaRig(T,view,U,deck){
    U.cutaway.value=mix(0,target.near,weight);
    view.fov=mix(view.fov,2*Math.atan(18/(target.mm*(target.gate?Math.min(filmGate,view.aspect):view.aspect)))/rad,weight);
    for(const k of look)U[k].value=mix(U[k].value,target[k],weight);
+   // Zero means auto. Interpolating from zero would briefly hide the cab.
+   U.visibility.value=target.visibility??0;
+   U.visibilityWeight.value=weight;
    showDash=target.dash&&weight>.88;
    if(active>=0&&weight<1&&!fits(view,cab,Math.tan(view.fov*rad/2)*view.aspect,matte,U.cutaway.value)){
     view.lookAt(cab.position.x,cab.position.y+.86,cab.position.z);
@@ -6465,6 +6587,7 @@ function cinemaRig(T,view,U,deck){
   if(showDash)panel.style.height=matte?'min(25vh,10vw)':'';
   latest={...read(view),near:U.cutaway.value||.18,gate:matte>.5,dash:!!showDash};
   if(latest.gate)latest.mm*=Math.max(1,view.aspect/filmGate);
+  latest.visibility=U.visibility.value;
   for(const k of look)latest[k]=U[k].value;
   if(editing)options.refresh(dt);
   return {active,weight,nearest,dwell,approach}
@@ -6527,7 +6650,7 @@ function cinemaRig(T,view,U,deck){
    end.position.set(x,deck(x,z)+lift,z);
    end.lookAt(p.x+1.55*p.dx,cab.position.y+1.5,p.z+1.55*p.dz);
    const shot={...base,...read(end),mm,focus:end.position.distanceTo(cab.position),dash:false,
-    density:U.density.value,scatter:U.scatter.value,beams:1.2,aperture:.52};
+    density:U.density.value,scatter:U.scatter.value,beams:1.2};
    if(safe(shot,cab))return shot
   }
   return null
@@ -6543,7 +6666,7 @@ function cinemaRig(T,view,U,deck){
   end.position.set(x,Math.max(deck(x,z)+1.46,y+(high?3.5:reverse?2.65:1.6)),z);
   end.lookAt(p.x+clamp((s.x-p.x)*.35,-4,4),y+(high?2.1:reverse?2.35:2),p.z+(high?3:i===0?1:-2.5));
   return {...base,...read(end),mm:clamp(distance*(high?2.15:1.52),16,50),near:.18,focus:distance,
-   density:U.density.value,beams:1.22,dash:false,aperture:.59}
+   density:U.density.value,beams:1.22,dash:false}
  }
  return {frame,options,preset,read,pose,library,write,get current(){return latest},get nearest(){return nearest},
   get mode(){return mode},set mode(v){mode=library.mode=v;release();write()},
@@ -6564,7 +6687,7 @@ function setupCameraDesk(rig,car){
   ['exposure','EV',-2,2,.01],['softness','Diffusion',0,1,.01],['bloom','Bloom',0,1,.01],
   'Camera · metres & degrees',['x','East',-1100,1100,.05],['y','Height',-3,220,.05],['z','South',-1000,1000,.05],
   ['yaw','Yaw',-180,180,.1],['tilt','Tilt',-89,89,.1],['roll','Roll',-180,180,.1],['near','Set clip m',.1,160,.01],
-  'Atmosphere',['level','Fog height',-5,120,.1],['density','Density',0,2.5,.01],['scatter','Scattering',0,2,.01],['beams','Beams',0,2.5,.01]
+  'Atmosphere',['level','Fog height',-5,120,.1],['density','Density',0,2.5,.01],['visibility','Visibility m',0,500,1],['scatter','Scattering',0,2,.01],['beams','Beams',0,2.5,.01]
  ];
  function pair(range,num,fn){
   range.oninput=()=>{num.value=range.value;fn(+num.value)};
@@ -6582,9 +6705,15 @@ function setupCameraDesk(rig,car){
    Object.assign(input,{type:input===num?'number':'range',min,max,step,id:key+(input===num?'N':'Slider')});
    input.setAttribute('aria-label',label+(input===num?' value':''));l.append(input)
   }
+  el('params').append(l);
+  if(key==='visibility'){
+   l.title='0 = automatic by district and density. Set metres to hide everything beyond that distance.';
+   const hint=document.createElement('small');
+   hint.textContent='Visibility 0 = auto · lower metres for thicker fog';
+   el('params').append(hint)
+  }
   pair(range,num,value=>rig.editing[key]=value);
   fields[key]=()=>{range.value=rig.editing[key];num.value=range.value};
-  el('params').append(l)
  }
  function sync(){
   for(const set of Object.values(fields))set();
@@ -6635,7 +6764,7 @@ function setupCameraDesk(rig,car){
   const shot=lib.shots[el('shots').selectedIndex];if(!shot)return;
   compose(shot.location);
   const clear=!shot.cab||car.restorePose(shot.cab);
-  rig.editing={...shot.camera};sync();note(clear?shot.name:'Saved cab position blocked. Using the location start.')
+  rig.editing={visibility:0,...shot.camera};sync();note(clear?shot.name:'Saved cab position blocked. Using the location start.')
  };
  el('prefer').onclick=()=>{
   lib.preferred??={};lib.preferred[slot()]={...rig.editing};persist('Preferred frame · '+title(slot()))
@@ -6706,7 +6835,7 @@ function cityCamera({T,reflectCab,animateStreet,train,scene,view,renderer,airPas
  const deck=(x,z)=>ground(z)+riverfront.lift(x,z);
  const rig=cinemaRig(T,view,U,deck);
  town.cinema=rig;
- const defaults={level:37,density:.8,scatter:.72,beams:1.27,bloom:.08,focus:22,aperture:0,softness:.31,shadows:.72,interior:1.31,roomHaze:2,lights:2,windows:.58};
+ const defaults={visibility:0,level:37,density:.8,scatter:.72,beams:1.27,bloom:.08,focus:22,aperture:0,softness:.19,shadows:.72,interior:1.31,roomHaze:2,lights:2,windows:.58};
  for(const [k,v] of Object.entries(defaults))U[k].value=v;
  roomHalo.opacity=defaults.interior;
  let quality,weather,last,arm=11.8,lead=0,trainStart=0;
@@ -6789,8 +6918,8 @@ function cityCamera({T,reflectCab,animateStreet,train,scene,view,renderer,airPas
   U.density.value=[.51,.8,1.21][weather]*(framed?1.1:p.shot&&!inside?.68:1);
   U.driverEye.value=inside||dash?1:0;
   U.beams.value=inside||dash?.63:defaults.beams;
-  U.softness.value=framed?.39:defaults.softness;
-  for(const key of ['focus','aperture','level','bloom'])U[key].value=defaults[key];
+  U.softness.value=framed?.22:defaults.softness;
+  for(const key of ['focus','aperture','level','bloom','visibility'])U[key].value=defaults[key];
   U.scatter.value=[1.1,.72,.48][el('hour').selectedIndex];
   rig.options.trainAtStation=train.position.x>192&&train.position.x<343;
   rig.state=rig.frame(p,inside,dt,cut,framed,cab);
@@ -6832,7 +6961,7 @@ const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t)};
 const {ground,road,slope,halfWidth}=heightsProfile();
 let seed=27;
 const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
-const U={driverEye:{value:0},cutaway:{value:0},exposure:{value:0},cityNight:{value:integrated?1:0},flakeScale:{value:1},pack:{value:0}};
+const U={visibilityWeight:{value:1},visibility:{value:0},driverEye:{value:0},cutaway:{value:0},exposure:{value:0},cityNight:{value:integrated?1:0},flakeScale:{value:1},pack:{value:0}};
 for(const name of ['level','density','scatter','beams','bloom','focus','aperture','softness','shadows','interior','roomHaze','lights','windows','clock','brake'])U[name]={value:0};
 // Seamless asphalt grain. Separate seed keeps traffic and lot generation stable.
 const pixels=new Uint8Array(256*256*4);
@@ -6849,7 +6978,7 @@ U.asphalt={value:grain};
 U.passing={value:Array.from({length:4},()=>new T.Vector4())};
 U.taxi={value:new T.Vector3()};U.dir={value:new T.Vector2()};
 const shared=`
- uniform float driverEye,cutaway,cityNight,level,density,scatter,interior,lights,windows,clock,brake;
+ uniform float visibility,driverEye,cutaway,cityNight,level,density,scatter,interior,lights,windows,clock,brake;
  uniform sampler2D asphalt;
  uniform vec3 taxi;
  uniform vec2 dir;
@@ -6860,6 +6989,12 @@ const shared=`
   float shade=.73*(1.-smoothstep(.07,.78,length(rim)));
   float contact=exp(-sq((q.x-1.435)/.34)-sq((q.y-.9)/.21));
   return 1.-max(shade,.94*contact);
+ }
+ // Separate the distance at which masonry loses its texture from the
+ // farther extinction of its outline. Preserve the lights closest to a cut.
+ float massAt(float distanceFromSet){
+  float range=visibility>0.?visibility:clamp(64./max(.1,density),48.,200.);
+  return cityNight*smoothstep(.24*range,.68*range,distanceFromSet);
  }
  vec3 fogged(vec3 p,vec3 base,float emission){
   float d=max(0.,distance(p,cameraPosition)-cutaway*.84);
@@ -6954,8 +7089,9 @@ const windowSurface=shader(`
  varying vec3 world,axis,tint,coord;
  void main(){
   if(1./gl_FragCoord.w<cutaway)discard;
+  float mass=massAt(max(0.,distance(world,cameraPosition)-cutaway));
   float power=max(0.,tint.r-1.);
-  vec3 c=mist(world,power>0.?vec3(.21,.15,.085):tint,power);
+  vec3 c=mist(world,mix(power>0.?vec3(.21,.15,.085):tint,vec3(.091,.111,.118),mass),power*(1.-mass));
   vec3 v=world-cameraPosition;
   float d=length(v);
   if(d<90.&&abs(axis.y)<.5){
@@ -6963,8 +7099,8 @@ const windowSurface=shader(`
    vec4 g=streetGlass(world,axis,ray,d);
    float depth=min(2.4,1./max(.1,abs(dot(axis,ray))));
    float haze=(1.-exp(-.32*roomHaze*depth))*smoothstep(0.,.14,power);
-   c+=vec3(.16,.094,.04)*haze*interior*(.65+coord.y)*(1.-smoothstep(38.,90.,d));
-   c=mix(c,g.rgb,g.a);
+   c+=vec3(.16,.094,.04)*haze*interior*(1.-mass)*(.65+coord.y)*(1.-smoothstep(38.,90.,d));
+   c=mix(c,g.rgb,g.a*(1.-mass));
   }
   gl_FragColor=vec4(c,1.);
  }`);
@@ -6989,7 +7125,10 @@ const solids=shader(`
  glow*=.69+.39*exp(-85.*dot(local.xz,local.xz));
  #endif
  if(glow>0.)col=vec3(.21,.15,.085);
- shade=instanceColor.b>=2.?roomShade(p,instanceColor):mist(p,col,glow);
+ float mass=massAt(max(0.,distance(p,cameraPosition)-cutaway));
+ // Small patches of light linger after the facade has become a single tone.
+ col=mix(col,vec3(.091,.111,.118),mass);
+ shade=instanceColor.b>=2.?roomShade(p,instanceColor):mist(p,col,glow*(1.-.88*mass));
  gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
  clipDepth=gl_Position.w;
  }`,`varying vec3 shade;varying float clipDepth;void main(){if(clipDepth<cutaway)discard;gl_FragColor=vec4(shade,1.);}`);
@@ -7717,7 +7856,7 @@ scene.add(new T.Points(points,shader(`
   float d=max(1.,-mv.z);
   gl_Position=projectionMatrix*mv;
   gl_PointSize=clamp(2.1*res/d,2.1,16.);
-  alpha=step(cutaway,d)*(chance<0.?1.:step(chance,windows))*lights*(.37+abs(chance)*.45)*exp(-d*density*(.00057+.008*smoothstep(-22.,24.,level-cameraPosition.y)));
+  alpha=(1.-.91*massAt(d-cutaway))*step(cutaway,d)*(chance<0.?1.:step(chance,windows))*lights*(.37+abs(chance)*.45)*exp(-d*density*(.00057+.008*smoothstep(-22.,24.,level-cameraPosition.y)));
  }`,`varying float alpha;void main(){vec2 q=gl_PointCoord-.5;gl_FragColor=vec4(1.,.66,.29,alpha*exp(-dot(q,q)*9.)*(.95+.05*sin(clock*.67+gl_FragCoord.y)));}`,
  {transparent:true,depthWrite:false,blending:T.AdditiveBlending})));
 const plume=shader(`
