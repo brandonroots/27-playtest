@@ -100,12 +100,12 @@ body:not(.controls) :is(nav,#stops,#build,#curb){display:none}
 .editing canvas{cursor:move}
 @media(pointer:coarse){#director input:not([type=range]){font-size:16px!important}#director button{min-height:36px}}
 </style></head><body>
-<canvas id="view"></canvas><output id="build" data-version="87a0305b"></output>
+<canvas id="view"></canvas><output id="build" data-version="ac741d0a"></output>
 <div id="dash" hidden aria-hidden="true">
 <svg viewBox="0 0 1280 192" preserveAspectRatio="none">
  <defs>
   <linearGradient id="glass" x2="0" y2="1"><stop stop-color="#101211"/><stop offset=".5" stop-color="#292115"/><stop offset="1" stop-color="#101211"/></linearGradient>
-  <pattern id="ticks" width="30" height="20" patternUnits="userSpaceOnUse"><path d="M1 0v14M11 0v7M21 0v7" stroke="#af844c" stroke-width="1.5"/></pattern>
+  <pattern id="ticks" width="30" height="20" patternUnits="userSpaceOnUse"><path d="M1 0v14M11 0v7M21 0v7" stroke="#8d6c42" stroke-width="1.5"/></pattern>
  </defs>
  <path fill="#141817" d="M0 58 Q460 7 1280 58 V192 H0Z"/>
  <path fill="#090c0c" d="M0 79 Q510 43 1280 79 V192 H0Z"/>
@@ -117,7 +117,7 @@ body:not(.controls) :is(nav,#stops,#build,#curb){display:none}
  <path stroke="#daa35a" stroke-width="2" d="M946 95v24"/>
  <text x="1140" y="116" fill="#826340" font-size="30" font-family="sans-serif">27</text>
  <circle cx="1112" cy="106" r="6" fill="#c08848"/>
- <circle cx="157" cy="293" r="259" stroke="#050707" fill="none" stroke-width="32"/>
+ <circle cx="157" cy="275" r="259" stroke="#050707" fill="none" stroke-width="32"/>
 </svg></div>
 <img id="tracing" hidden alt="">
 <aside id="director" hidden aria-label="Cinematography">
@@ -4643,7 +4643,7 @@ makeCab=function(graph){
  // Composed stops use the same street graph and cab as normal driving.
  const studies={
   '01 · Star Diner':['k3','k2',.58,-6.1,[[73,1.14,109],[72,7.5,132],52,'market']],
-  '02 · Main Street':['m2','m1',.072,2.6,[[-14.4,1.46,-2.6],[-48,2.02,-9.3],36,'dash']],
+  '02 · Main Street':['m2','m1',.072,2.6,[[-14.4,1.14,-2.6],[-48,2.82,-7.35],35,'dash']],
   '03 · The Heights':['oak3','oak4',0,.15,[[225.2,60.4,-525.5],[220.7,59.65,-484],29]],
   '04 · Union Station':['v4','v3',.55,2.6,[[338,1.17,225.6],[300,10.6,211],38]]
  };
@@ -4875,7 +4875,7 @@ function heightsAir(T,renderer,view,U,lamps,panes,roomScene){
     uniform vec3 taxi;uniform vec4 street[24];uniform int streetCount;
     uniform vec4 glass[32],facing[32];
     uniform int paneCount;
-    uniform float cutaway,exposure,cityNight,clock,scatter,density,level,interior,lights,beams,bloom,pitch,steps,focus,aperture,softness;
+    uniform float driverEye,cutaway,exposure,cityNight,clock,scatter,density,level,interior,lights,beams,bloom,pitch,steps,focus,aperture,softness;
     float sq(float x){return x*x;}
     float hash(vec2 p){return fract(52.982*fract(dot(p,vec2(.06711,.00584))));}
     vec3 rayAt(){return mat3(pose)*(rays*vec4(v*2.-1.,1.,1.)).xyz;}
@@ -4908,7 +4908,7 @@ function heightsAir(T,renderer,view,U,lamps,panes,roomScene){
      float r=.16+.185*x;
      float a=length(vec2((side-.72-.047*x)/1.48,(q.y-.66-f*pitch-.019*x)))/r;
      float beam=.51*(1.-smoothstep(.54,1.21,a))+.49*exp(-1.12*a*a);
-     warm+=ds*(.085+.13*cityNight*(1.-abs(dot(ray.xz,dir))))*weight*beam*exp(-.122*x)*smoothstep(0.,1.2,x);
+     warm+=(1.-.88*driverEye)*ds*(.085+.13*cityNight*(1.-abs(dot(ray.xz,dir))))*weight*beam*exp(-.122*x)*smoothstep(0.,1.2,x);
     }
    }
    // Clip each shaft against a widening frustum aligned with the actual
@@ -5281,11 +5281,14 @@ function heightsTracks(T,scene,shader,surface){
   gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);
  }`,`
  varying vec3 world;varying vec2 mark;
+ uniform float pack;
  void main(){
-  float age=clock-mark.y;
+  bool npc=mark.y<0.;
+  float age=clock-(npc?-mark.y-1.:mark.y);
   float cover=1.-smoothstep(3.,32.,age);
   if(cover<=0.)discard;
-  float grit=fract(sin(dot(floor(world.xz*24.),vec2(37.4,59.3)))*6573.);
+  float grit=texture2D(asphalt,world.xz*.16).r;
+  if(npc)cover*=min(.56,.12+pack*1.14)*(1.-smoothstep(6.,21.,age));
   float u=abs(mark.x)+.082*(grit-.5);
   float rim=exp(-sq((u-.59)/.17));
   float rut=1.-smoothstep(.34,.57,u);
@@ -5296,27 +5299,29 @@ function heightsTracks(T,scene,shader,surface){
  }`,{transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
  const mesh=new T.Mesh(geo,material);
  mesh.frustumCulled=false;mesh.renderOrder=-1;scene.add(mesh);
- let previous=null,count=0;
- function record(x,z,yaw,speed,time){
+ const tails=[];let count=0;
+ function record(x,z,yaw,speed,time,id=0){
+  const previous=tails[id];
   const axle=speed<0?1.46:-1.46;
   const next={x,z,axle,s:Math.sin(yaw),c:Math.cos(yaw),time};
-  if(!previous||previous.axle!==axle){previous=next;return}
+  if(!previous||previous.axle!==axle){tails[id]=next;return}
   const dist=Math.hypot(x-previous.x,z-previous.z);
-  if(dist<.23)return;
-  if(dist>2){previous=next;return}
+  if(dist<(id?.64:.23))return;
+  if(dist>2){tails[id]=next;return}
   const slot=count++%capacity;
   let i=slot*8;
   for(const side of [-1,1])for(const p of [previous,next])for(const edge of [-1,1]){
-   const offset=side*.81+edge*.31;
+   const offset=side*(id?.76:.81)+edge*(id?.245:.31);
    const a=p.x+p.s*axle+offset*p.c,b=p.z+p.c*axle-offset*p.s;
    positions.setXYZ(i,a,surface(a,b)+.012,b);
-   marks.setXY(i++,edge,Math.max(time-.2,p.time))
+   const stamp=Math.max(time-.2,p.time);
+   marks.setXY(i++,edge,id?-stamp-1:stamp)
   }
   positions.addUpdateRange(slot*24,24);marks.addUpdateRange(slot*16,16);
   positions.needsUpdate=marks.needsUpdate=true;
-  geo.setDrawRange(0,Math.min(count,capacity)*12);previous=next
+  geo.setDrawRange(0,Math.min(count,capacity)*12);tails[id]=next
  }
- return {record,breakPath(){previous=null},clear(){count=0;previous=null;geo.setDrawRange(0,0)}}
+ return {record,breakPath(){tails.length=0},clear(){count=0;tails.length=0;geo.setDrawRange(0,0)}}
 }
 
 </script>
@@ -5518,6 +5523,7 @@ function bellhavenCab({T,cab,shader,U,lamps}){
   }`,`
   uniform sampler2D fleet;
   uniform vec3 paintLight,secondLight;
+  uniform vec4 passing[4];
   varying float part;
   varying vec3 local,world,n;
   float highlight(vec3 l,vec3 ray){
@@ -5554,6 +5560,14 @@ function bellhavenCab({T,cab,shader,U,lamps}){
    if(part<2.5){
     col+=vec3(.017,.024,.027)*max(0.,N.y);
     col+=vec3(.108,.082,.053)*glint;
+    for(int i=0;i<4;i++){
+     vec2 delta=world.xz-passing[i].xy;
+     float dist=length(delta);
+     if(dist<3.||dist>20.)continue;
+     vec2 u=passing[i].zw;
+     float beam=smoothstep(.86,.99,dot(u,delta/dist))*max(0.,-dot(N.xz,delta/dist));
+     col+=vec3(.26,.186,.113)*beam*exp(-.17*(dist-3.))*(1.-smoothstep(16.,20.,dist));
+    }
    }
    gl_FragColor=vec4(fogged(world,col,0.),1.);
   }`);
@@ -5596,7 +5610,7 @@ function streetCoach(shape,x,z,a,length,variant,paint,moving=false){
   for(const side of [-1,1]){
    part(k*L*.31,.365,side*.87,.655,.655,.236,0x080909,'tire');
    part(k*L*.31,.365,side*.993,.334,.334,.031,0x15191a,'tire',1);
-   part(k*L*.491,.586,side*.632,.082,.066,.27,k<0?(moving?0xef3a23:0x471918):(moving?0x1000059:0x41403b))
+   part(k*L*(moving?.502:.491),.586,side*.632,.082,.076,.32,k<0?(moving?0xef3a23:0x471918):(moving?0x1000059:0x41403b))
   }
  }
  part(0,.051,0,L+.31,.006,2.25,0x101416,'drift')
@@ -5626,8 +5640,14 @@ function nightTraffic({T,shape,bake,scene,halo,U}){
   const route=circuit(side),group=new T.Group();scene.add(group);
   streetCoach(shape,0,0,0,4.75,variant,0x171b1e,true);bake(group);
   for(const k of [-1,1]){
-   halo(group,2.43,.635,k*.68,3.9,2.05,[1.12,.88,.57]);
-   halo(group,-2.43,.625,k*.68,1.58,.87,[.73,.06,.02])
+   halo(group,2.43,.635,k*.68,2.7,1.45,[1.12,.88,.57]);
+   const sprite=group.children?.at(-1);
+   if(sprite)sprite.onBeforeRender=(_,scene,camera)=>{
+    const dx=camera.position.x-group.position.x,dz=camera.position.z-group.position.z;
+    const facing=(dx*Math.cos(group.rotation.y)-dz*Math.sin(group.rotation.y))/Math.max(.1,Math.hypot(dx,dz));
+    sprite.material.opacity=T.MathUtils.smoothstep(facing,-.08,.86)
+   };
+   halo(group,-2.43,.625,k*.68,1.31,.64,[.52,.035,.012])
   }
   cars.push({side,route,group,t,v,speed:v,...route.sample(t)})
  }
@@ -5691,8 +5711,8 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,shader,g
   })
  }
  // Continuous snowfield and river. The banks use the paper guide survey.
- const verts=[],coords=[],ends=[],curbs=[],faces=[];
- function row(x,y,z,u,v,end=30,edge=7){curbs.push(edge);ends.push(end);verts.push(x,y,z);coords.push(u,v)}
+ const metres=[],verts=[],coords=[],ends=[],curbs=[],faces=[];
+ function row(x,y,z,u,v,end=30,edge=7,chain=0){metres.push(chain);curbs.push(edge);ends.push(end);verts.push(x,y,z);coords.push(u,v)}
  function join(){
   const i=verts.length/3-4;faces.push(i,i+1,i+2,i+1,i+3,i+2)
  }
@@ -5726,7 +5746,7 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,shader,g
    for(const side of [-1,1]){
     const offset=side*half,z=a.z+s*dz+nz*offset;
     row(a.x+s*dx+nx*offset,ground(z)+(bridge?riverfront.lift(a.x,z):0)+.038+(Math.abs(dz)>.7?.006:0),
-     z,offset,distance/span,Math.min(distance,(r.total||len)-distance),urban?9.5:alley?4.78:7)
+     z,offset,distance/span,Math.min(distance,(r.total||len)-distance),urban?9.5:alley?4.78:7,distance)
    }
    if(i)join()
   }
@@ -5764,16 +5784,27 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,shader,g
  }
  const geo=new T.BufferGeometry();
  geo.setAttribute('position',new T.Float32BufferAttribute(verts,3));
+ geo.setAttribute('chain',new T.Float32BufferAttribute(metres,1));
  geo.setAttribute('edge',new T.Float32BufferAttribute(curbs,1));
  geo.setAttribute('endDistance',new T.Float32BufferAttribute(ends,1));
  geo.setAttribute('uv',new T.Float32BufferAttribute(coords,2));geo.setIndex(faces);
  scene.add(new T.Mesh(geo,shader(`
- attribute float edge,endDistance;varying float end,border;varying vec3 p;varying vec2 st;
- void main(){border=edge;end=endDistance;p=position;st=uv;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,`
- uniform vec4 passing[4];uniform float pack;varying float end,border;varying vec3 p; varying vec2 st;
+ attribute float edge,endDistance,chain;varying float end,border,alongRoad;varying vec3 p;varying vec2 st;
+ void main(){alongRoad=chain;border=edge;end=endDistance;p=position;st=uv;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,`
+ uniform vec4 passing[4];uniform float pack;varying float end,border,alongRoad;varying vec3 p; varying vec2 st;
  void main(){
   vec2 q=p.xz-taxi.xz;
-  float grit=fract(sin(dot(floor(p.xz*vec2(19.,9.)),vec2(73.41,29.7)))*7433.);
+  vec2 road=vec2(st.x,alongRoad);
+  float grit=texture2D(asphalt,p.xz*.23).r;
+  vec2 ripple=texture2D(asphalt,road*vec2(.022,.12)).gb-.5;
+  vec2 frost=texture2D(asphalt,road*vec2(.0038,.0014)).rg-.5;
+  float footprint=max(.001,fwidth(st.x));
+  float stretch=fwidth(alongRoad);
+  float lane=abs(st.x);
+  float rut=exp(-sq((abs(lane-2.6)-.76)/.43));
+  float drift=smoothstep(border-3.6,border+.3,lane+1.35*frost.x);
+  float snow=smoothstep(.12,1.18,pack*(.84+drift*.83+.32*frost.y)+.17*frost.x+.06*ripple.y-.22*rut);
+  float wet=(1.-snow)*(.83+.32*ripple.x+.15*frost.y);
   float f=dot(q,dir),s=dot(q,vec2(dir.y,-dir.x));
   float lamp=exp(-sq((abs(s)-.7)/(1.4+.26*max(f,0.))))*exp(-.077*max(f-2.,0.))*smoothstep(1.5,2.7,f);
   float verge=smoothstep(8.,11.,end);
@@ -5781,7 +5812,16 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,shader,g
   vec3 col=mix(vec3(.103,.123,.129),vec3(.188,.21,.206),curb);
   if(st.x>50.)col=vec3(.155,.174,.175);
   else{
-   col+=vec3(.105,.116,.12)*pack*verge*smoothstep(border-4.8,border,abs(st.x)+grit*.5);
+   col+=vec3(.17,.188,.20)*snow+vec3(.085,.091,.093)*verge*drift*sqrt(pack);
+   col*=1.-.13*rut*verge;
+   // Faded paint has a physical width. Filter both axes at grazing angles.
+   if(border>6.9){
+    float dash=abs(mod(alongRoad+1.55,9.)-1.55);
+    float line=(1.-smoothstep(.054,.09+footprint,lane))*(1.-smoothstep(1.45,1.58+stretch,dash));
+    float edge=1.-smoothstep(.026,.057+footprint,abs(lane-(border>9.?6.87:6.14)));
+    float paint=smoothstep(10.,12.,end)*(1.-smoothstep(.07,.36,footprint))*(1.-smoothstep(1.,4.,stretch));
+    col+=vec3(.24,.22,.169)*(line+.34*edge)*paint*(1.-snow)*(.77+.42*frost.x+.24*ripple.y);
+   }
    float across=st.x+(border-1.55)*cos(3.14159*floor(st.y));
    float along=(fract(st.y)-.5)*36.;
    float pool=exp(-sq(across/5.)-sq(along/6.));
@@ -5791,20 +5831,21 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,shader,g
     if(dot(delta,delta)>400.)continue;
     vec2 u=passing[i].zw;
     float along=dot(delta,u),crossing=abs(dot(delta,vec2(-u.y,u.x)));
-    float mark=exp(-sq((crossing-.68)/(.26+.34*grit)));
-    float reflection=dot((p.xz-cameraPosition.xz)*.62+delta*max(cameraPosition.y,.1),u);
-    col+=vec3(.43,.28,.17)*mark*grit*exp(-abs(reflection)*.19)*smoothstep(2.,4.,along);
+    float mark=exp(-sq((crossing-.68)/(.31+.13*grit)));
+    vec2 reflectedLamp=delta+(p.xz-cameraPosition.xz)*(.63/max(.37,cameraPosition.y-p.y));
+    float lateral=abs(dot(reflectedLamp,vec2(-u.y,u.x)))+.18*ripple.x;
+    float axial=dot(reflectedLamp,u);
+    float streak=exp(-sq((lateral-.68)/(.24+.14*grit)))*wet;
+    col+=vec3(.64,.48,.29)*streak*exp(-sq((axial-2.4)/5.3))*smoothstep(2.,3.6,along);
     col+=vec3(.31,.217,.126)*smoothstep(1.6,3.1,along)*exp(-sq(along/10.)-sq(crossing/2.6))*(.6+mark*grit);
-    col+=vec3(.27,.04,.014)*mark*grit*smoothstep(1.8,2.7,-along)*exp(-sq(along/5.));
+    col+=vec3(.63,.032,.013)*streak*smoothstep(1.8,2.7,-along)*exp(-sq((axial+2.4)/4.2));
    }
-   // Broken wet streaks below the lamps, subdued by settled snow.
-   float streak=exp(-sq(across/(.28+.55*grit))-sq(along/12.));
-   col+=vec3(.22,.15,.075)*streak*grit*(1.-pack)*lights;
-   col+=verge*.088*vec3(1.)*exp(-sq((abs(st.x)-border-.08)/.27));
-   if(border>9.){
-    float stripe=(1.-smoothstep(.028,.07,abs(abs(st.x)-6.87)))*step(.26,fract(st.y*6.));
-    col+=verge*(.064*stripe+.026*smoothstep(6.83,7.,abs(st.x)));
-   }
+   float streak=exp(-sq((across+.15*ripple.y)/.54)-sq(along/12.));
+   col+=vec3(.18,.135,.074)*streak*wet*lights;
+   col+=verge*.088*vec3(1.)*exp(-sq((lane-border-.08)/.27));
+   // The dedicated Hale's lamp is at the curb between grid fixtures.
+   vec2 poolDelta=p.xz-vec2(-40.45,-8.);
+   col+=vec3(.11,.085,.048)*lights*exp(-dot(poolDelta,poolDelta)*.135);
    // Mirror the nearest lit bays across the wet road. Rough slush
    // breaks the vertical reflection into short horizontal streaks.
    vec2 eye=cameraPosition.xz;
@@ -5816,9 +5857,10 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,shader,g
     float u=(strip.y-eye.y)/(p.z-eye.y+.0001);
     float bay=eye.x+(p.x-eye.x)*u-strip.x;
     float pitch=strip.x>200.?8.:4.;
-    float broken=fract(sin(dot(floor(p.xz*vec2(4.,41.)),vec2(23.1,74.7)))*2389.);
-    float shine=exp(-sq((fract(bay/pitch)-.5)*5.))*exp(-abs(reflected.y-strip.y)*.09);
-    col+=vec3(.39,.246,.118)*shine*(.22+.78*broken)*(1.-pack)*step(1.,u)*(1.-smoothstep(strip.z,strip.z+2.,abs(bay)));
+    float broken=wet*(.8+.23*ripple.y);
+    float shine=exp(-sq((fract(bay/pitch+.08*ripple.x)-.5)*3.1))*exp(-abs(reflected.y-strip.y)*.09);
+    float mask=smoothstep(1.,1.35,u)*(1.-smoothstep(strip.z,strip.z+2.,abs(bay)));
+    col+=vec3(.32,.202,.094)*(.16+.84*shine)*broken*mask;
    }
    col*=1.-.18*curb*step(.97,fract(st.y*21.));
   }
@@ -5828,7 +5870,7 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,shader,g
    float bay=min(abs(dx-16.),abs(dx-4.));
    col+=vec3(.45,.284,.12)*exp(-sq(bay/1.74)-sq((p.z-212.)/2.1))*(.83+.24*grit);
   }
-  col+=vec3(.43,.32,.19)*lamp*(.72+curb*.58+grit*.29);
+  col+=vec3(.43,.32,.19)*(1.-.50*driverEye)*lamp*(.67+curb*.58+grit*.09+.14*snow);
   col+=vec3(.14,.027,.008)*exp(-sq((abs(s)-.69)/.28)-sq((f+3.)/2.))*smoothstep(1.9,2.5,-f);
   if(st.x>80.){
    float wave=sin(3.*p.z+.3*sin(p.x)+clock*.56)+grit;
@@ -5989,7 +6031,7 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,shader,g
   for(let j=-10;j<=10;j++){
    const z=j*1.05,y=6.3+.016*z*z;
    if(j<10)beam([x,y,z],[x,6.3+.016*(z+1.05)**2,z+1.05],.035);
-   shape(x,y-.13,z,.105,.14,.1,lit(74));dots.push(x,y-.18,z,-.25)
+   shape(x,y-.13,z,.115,.115,.115,lit(74),0,'head');dots.push(x,y-.18,z,-.25)
   }
   shape(x,6.6,0,.1,1.58,.085,lit(76));shape(x,6.6,0,.1,.088,1.12,lit(76))
  }
@@ -6001,7 +6043,7 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,shader,g
   beam([x,7.5,-11],[x,6.65,-3],.041);beam([x,6.65,-3],[x,7.5,11],.041);
   shape(x,5.98,-3,.42,1.39,.57,iron);
   for(const s of [-1,1])for(let j=0;j<3;j++)
-   shape(x+s*.221,6.4-j*.42,-3,.092,.32,.32,j?0x252221:0xff3924,0,'head')
+   shape(x+s*.241,6.4-j*.42,-3,.104,.37,.37,j?0x252221:0xff3924,0,'head')
  }
  for(let i=0;i<20;i++){
   const point=k=>[63+k*1.3,6.26+.014*(k-10)**2,130];
@@ -6289,7 +6331,7 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,shader,g
 const filmGate=2.39;
 const cinemaStops=[
  {name:'Star Diner',x:73,z:120,rx:22,rz:9,eye:[93,1.32,56],aim:[72,6.45,130],mm:63,near:60,focus:73},
- {name:'Main Street',x:-32,z:0,rx:20,rz:9,eye:[-14.4,1.46,-2.6],aim:[-48,2,-9.4],mm:35,near:.18,focus:27},
+ {name:'Main Street',x:-32,z:0,rx:20,rz:9,eye:[-14.4,1.14,-2.6],aim:[-48,2.82,-7.35],mm:35,near:.18,focus:27},
  {name:'The Heights',x:223,z:-506,rx:9,rz:12,eye:[228,63.6,-538],aim:[225,58.65,-489],mm:43,near:.18,focus:31},
  {name:'Union Station',x:309,z:220,rx:24,rz:9,eye:[377,1.54,276],aim:[309,8.04,213],mm:73,near:78,focus:90}
 ];
@@ -6315,7 +6357,7 @@ function cinemaRig(T,view,U,deck){
   const s=cinemaStops[i];
   end.position.set(...s.eye);end.lookAt(...s.aim);
   return {...read(end),mm:s.mm,near:s.near,focus:s.focus,aperture:.78,softness:.35,exposure:.14,
-   density:[.45,.65,.68,.48][i],scatter:.77,level:37,beams:i===1?.43:i===3?1.54:1.3,bloom:.12,dash:i===1,gate:true}
+   density:[.45,.65,.68,.48][i],scatter:.77,level:37,beams:i===1?.84:i===3?1.54:1.3,bloom:.12,dash:i===1,gate:true}
  }
  function pose(camera,s){
   camera.position.set(s.x,s.y,s.z);
@@ -6704,6 +6746,8 @@ function cityCamera({T,reflectCab,animateStreet,train,scene,view,renderer,airPas
   const turn=last?last.dx*dz-last.dz*dx:0;
   const cut=!last||Math.hypot(x-last.x,z-last.z)>3||last.dx*dx+last.dz*dz<.9;
   if(cut)tracks.clear();
+  for(const [i,m] of town.traffic.cars.entries())
+   tracks.record(m.x,m.z,Math.PI/2-m.a,m.speed,U.clock.value,i+1);
   // Look a few degrees into a turn without moving the protected camera arm.
   const target=Math.max(-.066,Math.min(.066,turn*.115/Math.max(dt,.001)));
   lead=cut||inside||p.shot?0:lead+(target-lead)*(1-Math.exp(-dt*5));
@@ -6718,8 +6762,8 @@ function cityCamera({T,reflectCab,animateStreet,train,scene,view,renderer,airPas
   cab.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(right,normal,forward));
   tails.forEach(m=>m.opacity=braking?1:.58);
   // Avoid the extreme wide angle of fitting the landscape shot into portrait.
-  const framing=inside||p.shot?1.08/view.aspect:Math.min(.62,1.08/view.aspect);
-  view.fov=inside||p.shot?Math.max(inside?49:34,Math.atan(framing)*360/Math.PI):
+  const framing=inside?Math.min(.62,.83/view.aspect):p.shot?1.08/view.aspect:Math.min(.62,1.08/view.aspect);
+  view.fov=inside||p.shot?Math.max(inside?38:34,Math.atan(framing)*360/Math.PI):
    Math.min(64,Math.atan(18/(29*view.aspect))*360/Math.PI);
   if(framed)view.fov=2*Math.atan(Math.tan(framed*Math.PI/360)*Math.min(1.65,Math.max(1,2.39/view.aspect)))*180/Math.PI;
   // Pull in immediately at a wall and ease back out once the corner clears.
@@ -6727,12 +6771,12 @@ function cityCamera({T,reflectCab,animateStreet,train,scene,view,renderer,airPas
   arm=cut||inside||p.shot?clearance:
    Math.min(clearance,arm+(11.8-arm)*(1-Math.exp(-dt*3.8)));
   const back=inside?0:arm,bz=z-back*dz;
-  view.position.set(x-back*dx,inside?y+1.38:Math.max(deck(x-back*dx,bz)+2.62,y-grade*dz*back+2.46),bz);
+  view.position.set(x-back*dx,inside?y+1.10:Math.max(deck(x-back*dx,bz)+2.62,y-grade*dz*back+2.46),bz);
   // Frame the rear tyres near the bottom even as the grade changes.
   const rearHeight=y-grade*dz*2.35;
   // Keep the road visible over the roof when there is very little room.
   const pitch=Math.atan2(view.position.y-rearHeight,Math.max(4.1,back-2.35))-Math.atan(Math.min(.38,.81*Math.tan(view.fov*Math.PI/360)));
-  const aim=inside?y+1.06+grade*dz*9:view.position.y-(back+9)*Math.tan(pitch);
+  const aim=inside?y+1.28+grade*dz*9:view.position.y-(back+9)*Math.tan(pitch);
   view.lookAt(x+dx*9,aim,z+dz*9);
   if(lead)view.rotateY(-lead);
   if(!inside&&p.pan){
@@ -6743,6 +6787,7 @@ function cityCamera({T,reflectCab,animateStreet,train,scene,view,renderer,airPas
    view.position.set(...p.shot[0]);view.lookAt(...p.shot[1])
   }
   U.density.value=[.51,.8,1.21][weather]*(framed?1.1:p.shot&&!inside?.68:1);
+  U.driverEye.value=inside||dash?1:0;
   U.beams.value=inside||dash?.63:defaults.beams;
   U.softness.value=framed?.39:defaults.softness;
   for(const key of ['focus','aperture','level','bloom'])U[key].value=defaults[key];
@@ -6787,12 +6832,25 @@ const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t)};
 const {ground,road,slope,halfWidth}=heightsProfile();
 let seed=27;
 const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
-const U={cutaway:{value:0},exposure:{value:0},cityNight:{value:integrated?1:0},flakeScale:{value:1},pack:{value:0}};
+const U={driverEye:{value:0},cutaway:{value:0},exposure:{value:0},cityNight:{value:integrated?1:0},flakeScale:{value:1},pack:{value:0}};
 for(const name of ['level','density','scatter','beams','bloom','focus','aperture','softness','shadows','interior','roomHaze','lights','windows','clock','brake'])U[name]={value:0};
+// Seamless asphalt grain. Separate seed keeps traffic and lot generation stable.
+const pixels=new Uint8Array(256*256*4);
+let grainSeed=327;
+for(let i=0;i<pixels.length;i++){
+ grainSeed=(Math.imul(grainSeed,1664525)+1013904223)>>>0;
+ pixels[i]=grainSeed>>>24
+}
+const grain=new T.DataTexture(pixels,256,256);
+grain.wrapS=grain.wrapT=T.RepeatWrapping;
+grain.magFilter=T.LinearFilter;grain.minFilter=T.LinearMipmapLinearFilter;
+grain.generateMipmaps=true;grain.needsUpdate=true;
+U.asphalt={value:grain};
 U.passing={value:Array.from({length:4},()=>new T.Vector4())};
 U.taxi={value:new T.Vector3()};U.dir={value:new T.Vector2()};
 const shared=`
- uniform float cutaway,cityNight,level,density,scatter,interior,lights,windows,clock,brake;
+ uniform float driverEye,cutaway,cityNight,level,density,scatter,interior,lights,windows,clock,brake;
+ uniform sampler2D asphalt;
  uniform vec3 taxi;
  uniform vec2 dir;
  float sq(float x){return x*x;}
@@ -7102,7 +7160,7 @@ const ribbon=shader(`
  void main(){
  float s=abs(st.x),edge=width+.06*sin(world.z*1.3)+.034*sin(world.z*4.+st.x);
  float bank=smoothstep(edge-.04,edge+.06,s);
- float grit=fract(sin(dot(floor(world.xz*vec2(18.,7.)),vec2(73.41,29.7)))*7433.);
+ float grit=texture2D(asphalt,world.xz*.22).r;
  vec3 col=mix(vec3(.074,.091,.093),vec3(.171,.192,.19)*(.59+.41*exp(-sq((s-width-.7)/.93))),bank);
  // Soft snow ridge catches light on the outside of the first bend.
  col+=vec3(.075,.083,.084)*bank*exp(-sq((s-width-.58)/.81))*(7.-width)*.54;
@@ -7679,11 +7737,14 @@ for(const [x,y,z] of stacks){
  p.position.set(x+51,y+52,z);scene.add(p)
 }
 function halo(parent,x,y,z,w,h,color){
- const tex=document.createElement('canvas');tex.width=tex.height=96;
- const g=tex.getContext('2d'),r=g.createRadialGradient(48,48,0,48,48,48);
- r.addColorStop(0,'#ffffffdf');r.addColorStop(.24,'#ffffff52');r.addColorStop(1,'#ffffff00');
- g.fillStyle=r;g.fillRect(0,0,96,96);
- const m=new T.SpriteMaterial({map:new T.CanvasTexture(tex),blending:T.AdditiveBlending,depthWrite:false});
+ const m=new T.SpriteMaterial({blending:T.AdditiveBlending,depthWrite:false});
+ m.defines={USE_UV:1};
+ m.onBeforeCompile=program=>{
+  program.fragmentShader=program.fragmentShader.replace('#include <map_fragment>', `
+   float radius=length(vUv*2.-1.);
+   diffuseColor.a*=.75*exp(-5.*radius*radius)*(1.-smoothstep(.68,1.,radius));
+  `);
+ };
  m.color.setRGB(...color);
  const sprite=new T.Sprite(m);sprite.scale.set(w,h,1);sprite.position.set(x,y,z);parent.add(sprite);return m
 }
