@@ -102,7 +102,7 @@ body:not(.controls) :is(nav,#stops,#build,#curb){display:none}
 .editing canvas{cursor:move}
 @media(pointer:coarse){#director input:not([type=range]){font-size:16px!important}#director button{min-height:36px}}
 </style></head><body>
-<canvas id="view"></canvas><output id="build" data-version="cd905e5d"></output>
+<canvas id="view"></canvas><output id="build" data-version="29dd9d97"></output>
 <div id="dash" hidden aria-hidden="true">
 <svg viewBox="0 0 1280 192" preserveAspectRatio="none">
  <defs>
@@ -4822,22 +4822,24 @@ const riverfront=(()=>{
  const line=(a,b,fn)=>Array.from({length:1+(b-a)/5},(_,i)=>[a+i*5,fn(a+i*5)]);
  const banks=[north,south].map(fn=>line(-1800,1800,fn));
  const spans=[[-400,'Mill Bridge',3.2],[0,'Center Bridge',6.4],[400,'Union Bridge',4.9]];
+ // The cross streets extend 11.65 m from their centre lines at 220 and 410.
+ const deck={start:232,end:398,half:7.4,rail:7.18};
  // Interpolate the same five-metre chords as the shoreline mesh.
  function water(x,z){
-  if(z<200||z>400||spans.some(([u])=>Math.abs(x-u)<7.4&&z>=230))return 0;
+  if(z<200||z>400||spans.some(([u])=>Math.abs(x-u)<deck.half&&z>=deck.start&&z<=deck.end))return 0;
   const t=(x+1800)/5,i=Math.max(0,Math.min(banks[0].length-2,Math.floor(t)));
   const edge=b=>b[i][1]+(t-i)*(b[i+1][1]-b[i][1]);
   const n=edge(banks[0]),s=edge(banks[1]);
   return z<n||z>s?0:z<(n+s)/2?1:-1
  }
  function lift(x,z){
-  if(z<=230||z>=400)return 0;
-  const span=spans.find(([u])=>Math.abs(x-u)<7.4);
+  if(z<=deck.start||z>=deck.end)return 0;
+  const span=spans.find(([u])=>Math.abs(x-u)<deck.half);
   // Ease into a steady ramp, then round the crown. Both ends meet
   // the adjoining streets with zero pitch.
-  const t=Math.min(z-230,400-z);
-  const rise=t<16?t*t/32:t<69?t-8:69-(85-t)**2/32;
-  return span?span[2]*rise/69:0
+  const t=Math.min(z-deck.start,deck.end-z),mid=(deck.end-deck.start)/2;
+  const rise=t<16?t*t/32:t<mid-16?t-8:mid-16-(mid-t)**2/32;
+  return span?span[2]*rise/(mid-16):0
  }
  const lines=[];
  function track(name,a,b,fn,kind='main'){lines.push({name,kind,path:line(a,b,fn)})}
@@ -4853,7 +4855,7 @@ const riverfront=(()=>{
   track('Union '+i,110+i*25,540-i*25,x=>161+i*7*ease((x-110-i*25)/89)*ease((540-i*25-x)/89),'yard');
   track('Siding '+i,225+i*10,610-i*25,x=>470+i*7*ease((x-225-i*10)/68)*ease((610-i*25-x)/84),'yard')
  }
- return {water,banks,spans,lift,lines,passengerY}
+ return {water,banks,spans,deck,lift,lines,passengerY}
 })();
 
 // Two fans of water peel away from the leading bumper. The lower sheet
@@ -5109,6 +5111,7 @@ const guide=(()=>{
 </script>
 <script>// The fog march and individual snow particles use the same light volumes.
 const winterCones=`
+ uniform vec2 streetFloor[24];
  float headRadius(vec3 q,vec2 heading,float grade,float forward){
   float x=max(0.,forward-2.16);
   float side=abs(dot(q.xz,vec2(-heading.y,heading.x)));
@@ -5155,7 +5158,7 @@ const winterLighting=winterCones+`
    if(i>=streetCount)break;
    vec3 hit=p-street[i].xyz;
    float h=-hit.y;
-   if(h<0.||h>10.)continue;
+   if(h<0.||h>10.||p.y<streetFloor[i].x+hit.z*streetFloor[i].y)continue;
    bool stationLamp=cityNight>.5&&stationFixture(street[i].xyz);
    bool canopy=cityNight>.5&&(street[i].y<3.5||stationLamp);
    bool marketLamp=marketFixture(street[i].xyz);
@@ -5195,6 +5198,7 @@ function heightsAir(T,renderer,view,U,lamps,panes,roomScene){
  U.warmTint={value:tungsten.clone()};
  U.coneTint={value:new T.Vector3(.98,.881,.697)};
  U.tailTint={value:new T.Vector3(1,.115,.052)};
+ U.streetFloor={value:Array.from({length:24},()=>new T.Vector2(-100,0))};
  const uniforms={...U,stationGrade:{value:0},marketGrade:{value:0},filmBlack:{value:filmBlack},base:{value:solid.texture},depthTex:{value:solid.depthTexture},
   nearFar:{value:new T.Vector2(view.near,view.far)},rays:{value:view.projectionMatrixInverse},pose:{value:view.matrixWorld},
   street:{value:Array.from({length:24},()=>new T.Vector4())},streetCount:{value:0},glass:{value:[]},facing:{value:[]},paneCount:{value:0},pitch:{value:0},steps:{value:24},
@@ -5406,6 +5410,7 @@ function heightsAir(T,renderer,view,U,lamps,panes,roomScene){
      // The opaque shade cuts off both the shaft and the glow at its rim.
      if(h<=0.||h>10.)continue;
      vec3 p=hit+src+eye;
+     if(p.y<streetFloor[i].x+hit.z*streetFloor[i].y)continue;
      hit.xz+=tilt*h;
      float a=lampRadius(hit,canopy,marketLamp,stationLamp);
      float eddy=.77+.19*sin(p.x*1.23+p.z*.75-clock*.52)+.13*sin(p.y*2.1+p.x*.65+clock*.38);
@@ -5746,7 +5751,7 @@ function heightsAir(T,renderer,view,U,lamps,panes,roomScene){
    }
   }
   const byDistance=(a,b)=>origin.distanceToSquared(a)-origin.distanceToSquared(b);
-  uniforms.streetCount.value=lampWeights(origin,lamps,uniforms.street.value);
+  uniforms.streetCount.value=lampWeights(origin,lamps,uniforms.street.value,U.streetFloor.value);
   const active=panes.filter(({center:p})=>Math.hypot(p.x-origin.x,p.y-origin.y,p.z-origin.z)<62).sort((a,b)=>byDistance(a.center,b.center)).slice(0,32);
   uniforms.paneCount.value=active.length;
   uniforms.glass.value=active.map(p=>p.center);
@@ -5776,7 +5781,7 @@ function heightsAir(T,renderer,view,U,lamps,panes,roomScene){
  }}
 }
 
-function lampWeights(eye,lamps,slots){
+function lampWeights(eye,lamps,slots,floors){
   // The first excluded distance is continuous even when the order changes.
   // Give every departing cone zero weight before replacing its uniform.
   const nearby=lamps.filter(p=>eye.distanceToSquared(p)<96*96).sort((a,b)=>eye.distanceToSquared(a)-eye.distanceToSquared(b));
@@ -5784,6 +5789,7 @@ function lampWeights(eye,lamps,slots){
   const count=Math.min(nearby.length,slots.length);
   for(let i=0;i<count;i++){
    const p=nearby[i],t=Math.min(1,(edge-eye.distanceTo(p))/Math.min(edge*.52,38));
+   if(p.deckPlane)floors[i].copy(p.deckPlane);else floors[i].set(-100,0);
    slots[i].set(p.x,p.y,p.z,t*t*(3-2*t))
   }
   return count
@@ -6157,52 +6163,132 @@ function heightsTracks(T,scene,shader,surface){
 }
 
 </script>
-<script>// All three road decks rise from grade. Keep the west through-truss
-// enclosed and the central and east crossings open to the valley.
-function buildRail({pendant,T,shape,beam,iron,lit,lamps,dots,clear}){
- const {spans,lift,lines}=riverfront;
- const girder=0x1a2021,stone=0x303233;
- town.water=riverfront.water;
- for(const [x] of spans){
-  for(const side of [-1,1])town.solids.add('rail',x+side*7.18,315,.16,170);
-  for(let z=230;z<400;z+=2){
-   const a=lift(x,z),b=lift(x,z+2);
+<script>// Road decks, fixtures and contact rails all use the same surveyed grade.
+function roadBridges({T,shape,beam,iron,pendant,streetLamp,lamps,dots},girder,stone){
+ const {spans,lift,deck}=riverfront;
+ const {start,end,rail}=deck;
+ const steel=0x333b3c,fastener=0x616666,pipe=0x454541;
+ const up=new T.Vector3(0,1,0);
+ function conduit(x,a,z,b,next,diameter){
+  const axis=new T.Vector3(0,b-a,next-z);
+  const length=axis.length(),rotation=new T.Quaternion().setFromUnitVectors(up,axis.normalize());
+  shape(x,(a+b)/2,(z+next)/2,diameter,length+.018,diameter,pipe,rotation,'tank')
+ }
+ for(const [x,name] of spans){
+  const mill=name==='Mill Bridge',height=z=>lift(x,z);
+  function seatLight(z){
+   // Store the local deck plane with the source for fog and snow lighting.
+   lamps.at(-1).deckPlane=new T.Vector2(height(z)+.044,(height(z+1)-height(z-1))/2)
+  }
+  for(const s of [-1,1]){
+   const u=x+s*rail;
+   town.solids.add('rail',u,(start+end)/2,.16,end-start);
+   for(const z of [start,end]){
+    const h=height(z);
+    shape(u,h+.65,z,.49,1.32,.59,stone);
+    shape(u,h+1.31,z,.54,.12,.64,steel);
+    shape(u,h+1.39,z,.51,.048,.61,0x525b5a)
+   }
+  }
+  for(let z=start;z<end;z+=2){
+   const a=height(z),b=height(z+2);
    const tilt=new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),-Math.atan2(b-a,2));
-   shape(x,(a+b)/2-.62,z+1,15.42,1.24,2.12,stone,tilt);
+   const run=Math.hypot(2,b-a);
+   shape(x,(a+b)/2-.62,z+1,15.42,1.24,run+.02,stone,tilt);
    for(const s of [-1,1]){
-    const u=x+s*7.18;
+    const u=x+s*rail;
     for(const h of [.61,1.19])beam([u,a+h,z],[u,b+h,z+2],.116);
-    if(z%4===0)shape(u,a+.62,z,.134,1.36,.134,iron)
+    if(z>start&&(z-start)%4===0){
+     shape(u,a+.65,z,.145,1.34,.145,iron);
+     shape(u,a+.16,z,.24,.27,.24,steel)
+    }
+    // Rolled flanges above and below the web, with bolted splice plates.
+    for(const h of [-.16,-1.15])shape(x+s*7.66,(a+b)/2+h,z+1,.29,.115,run+.012,girder,tilt);
+    if((z-start)%10===4){
+     shape(x+s*7.74,a-.65,z,.082,.94,.49,steel,tilt);
+     for(const h of [-.96,-.65,-.34])for(const off of [-.15,.15])
+      shape(x+s*7.79,a+h,z+off,.075,.092,.092,fastener,0,'head')
+    }
+   }
+   // Transverse floor beams between the pipes, clear of the pier caps.
+   if(z%8===4){
+    shape(x,a-1.39,z,14.28,.34,.18,girder);
+    shape(x,a-1.58,z,14.34,.065,.34,steel)
    }
    if(z%32===0){
     shape(x,a/2-1.65,z,10.1,a+2.7,2.63,stone);
     shape(x,a-1.52,z,14.1,1.13,3.2,girder)
    }
   }
-  if(x!==-400)continue;
+  // Two mains follow the underside, outboard of the pier caps. End
+  // risers disappear into the deck before the approach slopes meet land.
+  for(const s of [-1,1]){
+   const u=x+s*7.43;
+   for(let z=248;z<382;z+=4){
+    const next=Math.min(382,z+4);
+    conduit(u,height(z)-1.61,z,height(next)-1.61,next,.38);
+    if(z%8===0){
+     const y=height(z);
+     shape(u,y-1.61,z,.46,.16,.46,girder,Math.PI/2,'tank');
+     shape(u,y-1.32,z,.14,.48,.16,steel)
+    }
+   }
+   for(const z of [248,382]){
+    shape(u,height(z)-1.33,z,.38,.62,.38,pipe,0,'tank');
+    shape(u,height(z)-1.61,z,.4,.4,.4,pipe,0,'head')
+   }
+  }
+  if(!mill){
+   // Match the five alternating pools in the roadway shader. The foot
+   // sits on a cast plinth outside the handrail, on the sloping slab.
+   for(let i=0;i<5;i++){
+    const s=i%2?-1:1,z=239+i*38,y=height(z);
+    const u=x+s*7.5,v=x+s*5.5;
+    shape(u,y+.185,z,.4,.42,.54,girder);
+    shape(u,y+.41,z,.43,.075,.57,steel);
+    streetLamp(u,y+.448,z,v,y+8.56,z,78);
+    seatLight(z);
+    dots.push(v,y+8.55,z,-.12)
+   }
+   continue
+  }
   for(let z=238;z<=392;z+=14){
    const y=lift(x,z);
    shape(x,y+9.45,z,15,.65,.64,iron);
    // Dropped pendants and paired knee braces repeat into the mist.
    shape(x,y+8.59,z,.084,1.37,.084,iron);
    pendant(x,y+7.88,z,68);
+   seatLight(z);
    for(const s of [-1,1]){
-    const u=x+s*7.19;
+    const u=x+s*rail;
     town.solids.add('post',u,z,.57,.61);
     shape(u,y+4.65,z,.57,9.6,.61,iron);
     beam([u,y+7,z],[u-2.5*s,y+9.45,z],.35);
+    // Riveted gussets tie the uprights into the lower chord.
+    shape(u,y+.17,z,.81,.27,.93,stone);
+    shape(u,y+.89,z,.68,1.44,.87,steel);
+    for(const h of [.39,.86,1.33])for(const dz of [-.29,.29])
+     shape(u-s*.351,y+h,z+dz,.084,.093,.093,fastener,0,'head');
     if(z===392)continue;
     const next=lift(x,z+14);
     beam([u,y+9.45,z],[u,next+9.45,z+14],.58);
     beam([x+2.8*s,y+9.09,z],[x+2.8*s,next+9.09,z+14],.17);
     beam([u,y+5.9,z],[u-3.52*s,y+9.45,z],.21);
-    shape(u,y+1.29,z,.81,.34,.93,stone);
     beam([u,y+.12,z],[u,next+9.45,z+14],.51);
     beam([u,y+9.45,z],[u,next+.12,z+14],.51);
-    beam([u,y+9.45,z],[x-s*7.19,next+9.45,z+14],.23)
+    beam([u,y+9.45,z],[x-s*rail,next+9.45,z+14],.23)
    }
   }
  }
+}
+
+// All three crossings share the city batches with the elevated rail.
+function buildRail(parts){
+ const {T,shape,beam,iron,lit,lamps,dots,clear}=parts;
+ const {lines}=riverfront;
+ const girder=0x1a2021,stone=0x303233;
+ town.water=riverfront.water;
+ roadBridges(parts,girder,stone);
  // The viaduct and passenger lines share a datum so switches can join.
  const railAxis=new T.Vector3(1,0,0);
  for(const {path,kind,name} of lines){
@@ -6225,6 +6311,15 @@ function buildRail({pendant,T,shape,beam,iron,lit,lamps,dots,clear}){
      const posts=Math.ceil(length/2.6);
      for(let j=0;j<posts;j++)
       part(side*2.93,top+.41,.085,.92,.085,iron,length*((j+.5)/posts-.5))
+    }
+   }
+   // Mount the cutoff markers on the outer web, normal to the track.
+   if(name==='Mill cutoff'&&z>=255&&z<=395&&x%20===0){
+    for(const s of [-1,1]){
+     const mx=x-s*2.91*dz/length,mz=z+s*2.91*dx/length;
+     shape(mx,13.36,mz,.13,.94,.13,iron);
+     shape(mx,13.87,mz,.21,.17,.21,lit(46));
+     dots.push(mx,13.95,mz,-.24)
     }
    }
    for(let t=-2;t<=2;t++)part(0,top+.037,.21,.11,2.6,0x38322a,t);
@@ -6321,14 +6416,6 @@ function buildRail({pendant,T,shape,beam,iron,lit,lamps,dots,clear}){
  }
  train(260,168,6,true);train(286,182,5,true);
  train(337,477,6,false);train(351,491,5,false);
- // Marker lamps on pier caps give the steel crossing a legible rhythm.
- for(const [x,z] of lines.find(l=>l.name==='Mill cutoff').path){
-  if(z<255||z>395||x%20)continue;
-  for(const s of [-1,1]){
-   shape(x,13.87,z+s*3.36,.21,.17,.21,lit(46));
-   dots.push(x,13.95,z+s*3.36,-.24)
-  }
- }
  // A short electric set follows the same surveyed rails as the viaduct.
  // Space the cars by distance along the curve, including the climb.
  const route=lines.find(l=>l.name==='Passenger').path.map(([x,z])=>new T.Vector3(x,riverfront.passengerY(x),z));
@@ -7205,7 +7292,7 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
   if(r.name==='Oak Ter')continue;
   const {a,b,len,bridge,wharf,alley}=r,dx=(b.x-a.x)/len,dz=(b.z-a.z)/len;
   const urban=!bridge&&!wharf&&!alley&&Math.min(a.z,b.z)>=-170&&(dx===0||dz===0);
-  const half=alley?6.65:bridge?7.4:urban?11.65:9.95;
+  const half=alley?6.65:bridge?riverfront.deck.half:urban?11.65:9.95;
   const n=Math.ceil((r.total||len)/(alley?48:38)),span=(r.total||len)/n;
   const steps=wharf?1:Math.ceil(len/(bridge||Math.min(a.z,b.z)<-169?1:5));
   const first=wharf&&a.bend?0:-6.5,last=len+(wharf&&b.bend?0:6.5);
@@ -7220,6 +7307,8 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
    }
   }
   pave(start,steps);
+  // Bridge lighting is mounted with the steelwork in buildRail.
+  if(bridge)continue;
   for(let i=0;i<n;i++){
    const s=(i+.5)*span-(r.along||0),side=i%2?1:-1;
    if(s<0||s>=len)continue;
@@ -7229,7 +7318,7 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
    // Hale's has a dedicated curb lamp. Keep the whole showcase clear.
    const hale=places['Hale’s'];
    if(Math.abs(x-hale.x)<16&&Math.abs(z-(hale.z-hale.side*7))<3.4)continue;
-   if(!(x>224&&x<357&&Math.abs(z-220)<12)&&r.name!=='Mill Bridge'&&!(z>129&&z<131&&x>46&&x<90)&&!(z>228&&z<231&&x>260&&x<375)){
+   if(!(x>224&&x<357&&Math.abs(z-220)<12)&&!(z>129&&z<131&&x>46&&x<90)&&!(z>228&&z<231&&x>260&&x<375)){
     streetLamp(x,y,z,u,y+h-.36,v,78);
     dots.push(u,y+h-.37,v,-.12)
    }
@@ -7311,6 +7400,11 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
    }
    float across=st.x+(border-1.55)*cos(3.14159*floor(st.y));
    float along=(fract(st.y)-.5)*36.;
+   // Mill Bridge has overhead pendants instead of alternating curb lights.
+   if(abs(p.x+400.)<7.5&&p.z>232.&&p.z<398.){
+    across=st.x;
+    along=p.z-clamp(round((p.z-238.)/14.),0.,11.)*14.-238.;
+   }
    float power=1.;
    for(int i=0;i<8;i++){
     if(i>=darkCount)break;
@@ -7529,7 +7623,7 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
  // South bank gantries, furnace sheds and chimney caps share the city datum.
  for(const x of [93,162,272,336]){
   for(const k of [-1,1]){
-   shape(x+k*9,7,388,.72,14,.74,iron);
+   shape(x+k*9,5.45,388,.72,17.1,.74,iron);
    beam([x+k*9,7,388],[x+k*4,14,388],.37)
   }
   shape(x,14,388,21,1.21,1.36,iron);
@@ -7570,10 +7664,17 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
    beam([u,1,z],[-334-side*1.92,10,z],.2)
   }
  }
- for(let x=-396;x<396;x+=6){
-  if(Math.abs(x)>383)continue;
-  shape(x,.62,386,.13,1.54,.13,iron);
-  shape(x+3,1.26,386,6,.09,.09,iron);shape(x+3,.61,386,6,.08,.08,iron)
+ // Follow the surveyed bank on dry land. Terminate complete bays on
+ // either side of each bridge so no crossbar cuts across a ramp.
+ let previous=null;
+ for(const [x,edge] of south){
+  if(Math.abs(x)>400||riverfront.spans.some(([u])=>Math.abs(x-u)<12)){
+   previous=null;continue
+  }
+  const z=edge+1.6;
+  shape(x,.62,z,.13,1.54,.13,iron);
+  if(previous)for(const h of [.61,1.26])beam([previous.x,h,previous.z],[x,h,z],.088);
+  previous={x,z}
  }
  // Split-level houses along the ridge, including dark homes between
  // holiday parties. Ground each foundation on the same grade as the street.
@@ -7602,7 +7703,7 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
    shape(x-5*dx,y+h,z-5*dz,1.46,3.21,1.44,0x352828,angle)
   }
  }
- const express=buildRail({pendant,T,shape,beam,iron,lit,lamps,dots,clear});
+ const express=buildRail({pendant,streetLamp,T,shape,beam,iron,lit,lamps,dots,clear});
  // The parcels hall steps down to the west. Its platform roof and the
  // receding line of lamps share the datum of the station entrance.
  for(const [x,w,h] of [[263,24,9.8],[240,22,7.9],[220,18,6.3]]){
