@@ -100,7 +100,7 @@ body:not(.controls) :is(nav,#stops,#build,#curb){display:none}
 .editing canvas{cursor:move}
 @media(pointer:coarse){#director input:not([type=range]){font-size:16px!important}#director button{min-height:36px}}
 </style></head><body>
-<canvas id="view"></canvas><output id="build" data-version="61cfc288"></output>
+<canvas id="view"></canvas><output id="build" data-version="87a0305b"></output>
 <div id="dash" hidden aria-hidden="true">
 <svg viewBox="0 0 1280 192" preserveAspectRatio="none">
  <defs>
@@ -6010,7 +6010,7 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,shader,g
  }
  streetLamp(91,0,130,91-1.68,6.48,130,93);
  const haleX=places['Hale’s'].x+1.55;
- streetLamp(haleX,0,-9.65,haleX+1.65,6.48,-9.65,93);
+ streetLamp(haleX,0,-9.65,haleX,6.48,-8.00,93);
 
  // All addresses in the guide have a unique facade. Local positive v
  // points from the front window back into the property.
