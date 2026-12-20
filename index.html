@@ -130,7 +130,7 @@ body:not(.controls) #ticket #waitShift,body:not(.controls) #pauseKey,.editing #t
 </aside>
 <div id="erasure" hidden></div>
 
-<canvas id="view"></canvas><output id="build" data-version="1438c06e"></output>
+<canvas id="view"></canvas><output id="build" data-version="71af8ab1"></output>
 <div id="dash" hidden>
 <svg aria-hidden="true" viewBox="0 0 1280 192" preserveAspectRatio="none">
  <defs>
@@ -8348,14 +8348,20 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
    vec2 reflected=p.xz+(p.xz-eye)*(2.7/height);
    vec3 strip=abs(p.z-120.)<12.?vec3(56.,132.,13.):
               abs(p.z)<12.?vec3(-42.,-12.,15.):vec3(310.,208.,22.);
-   if(abs(p.z-strip.y)<24.&&abs(p.x-strip.x)<64.){
+   // Keep work bounds outside the furthest possible highlight. Each
+   // window loses energy along its own reflected path through the slush.
+   if(abs(p.z-strip.y)<24.&&abs(p.x-strip.x)<strip.z+66.){
     float u=(strip.y-eye.y)/(p.z-eye.y+.0001);
     float bay=eye.x+(p.x-eye.x)*u-strip.x;
     float pitch=strip.x>200.?8.:4.;
     float broken=wet*(.8+.23*ripple.y);
     float shine=exp(-sq((fract(bay/pitch+.08*ripple.x)-.5)*3.1))*exp(-abs(reflected.y-strip.y)*.09);
     float mask=smoothstep(1.,1.35,u)*(1.-smoothstep(strip.z,strip.z+2.,abs(bay)));
-    col+=vec3(.32,.202,.094)*(.16+.84*shine)*broken*mask;
+    vec2 path=p.xz-(strip.xy+vec2(bay,0.));
+    float roughness=clamp(.5+frost.x+.65*ripple.y,0.,1.);
+    float fade=1.-smoothstep(19.,mix(64.,50.,roughness),length(path));
+    fade*=1.-smoothstep(17.,24.,abs(path.y));
+    col+=vec3(.32,.202,.094)*(.16+.84*shine)*broken*mask*fade;
    }
   }
   // The single shelter lamp reflects in a broken line along the wet curb.
@@ -8370,6 +8376,7 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
    vec2 toEye=cameraPosition.xz-p.xz;
    vec2 alongEye=toEye/max(.01,length(toEye));
    float seal=smoothstep(208.,211.,p.z)*(1.-smoothstep(226.,231.,p.z));
+   seal*=1.-smoothstep(34.,46.,abs(p.x-305.));
    float stretch=0.;
    for(int i=0;i<4;i++){
     float lampX=i==0?280.:i==1?294.5:i==2?310.:319.;
