@@ -113,9 +113,9 @@ body:not(.controls) :is(nav,#stops,#build,#curb){display:none}
 #office button[aria-pressed=true]:after{content:'';display:block;height:3px;width:3px;border-radius:50%;background:currentColor;margin:5px auto -8px}
 #ticket{position:fixed;top:calc(env(safe-area-inset-top) + 10px);right:10px;z-index:2;display:flex;align-items:center}
 body.pickup :is(#thumbs,#dash,#stops,nav,#ticket,#weatherNotice,#curb){display:none}
-body:not(.controls) #ticket #waitShift,body:not(.controls) #pauseKey,.editing #ticket,#ticket:not([hidden])~#build{display:none}
-#erasure{position:fixed;inset:0;z-index:15;animation:blackout 3.6s linear forwards}
-@keyframes blackout{0%{background:#0c171a00}16%,23%{background:#121516f8}35%{background:#d9e5dc}60%,100%{background:#101110}}
+body:not(.controls) #ticket,body:not(.controls) #pauseKey,.editing #ticket,#ticket:not([hidden])~#build{display:none}
+#erasure{position:fixed;inset:0;z-index:15;background:#e2eeed;pointer-events:none}
+
 #office #fullscreen{position:absolute;right:16px;bottom:16px}
 @media(any-pointer:fine){
  #view.walking:not(.cursorAwake){cursor:none}
@@ -135,23 +135,40 @@ body:not(.controls) #ticket #waitShift,body:not(.controls) #pauseKey,.editing #t
 #eventDesk small{display:block;margin-top:12px;color:#acafa9}
 #eventDesk button:disabled{opacity:.5}
 #office:has(#driveFree[hidden]) #eventStart{display:none}
+#timeline{position:fixed;z-index:6;right:12px;top:calc(60px + env(safe-area-inset-top));width:min(344px,94vw);padding:12px;background:#101718f5;border:1px solid #e7cd9644;box-shadow:0 6px 24px #0006;font:12px monospace;accent-color:#efc180}
+#timeline div{display:flex;align-items:center;gap:5px}
+#timeline div+div{margin-top:6px}
+#timeline output{flex:1;color:#ffcf87}
+#timeline input{width:100%;margin:6px 0 10px;touch-action:none}
+#timeline :is(button,select){flex:1;padding:8px 4px;min-height:32px}
+#timeline button:hover,#timeline button[aria-pressed=true]{color:#12191a;background:#efc180}
+#timeline #closeTime{flex:none;border:none;padding:0;width:26px;font-size:17px}
+#office:not([hidden])~#timeline,.editing #timeline,.pickup #timeline{display:none}
 </style></head><body>
 <section id="office" aria-label="City Cab Company">
  <button id="eventStart" style="position:absolute;left:16px;bottom:16px" title="Event tests · E" aria-label="Event tests"><svg viewBox="0 0 24 24"><path d="M1 12H6L10 3L14 21L18 12H23"/></svg></button>
  <button id="driveFree" aria-label="Free drive" title="Free drive"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 10Q12 15 21 10M12 12V21"/></svg></button>
- <button id="shortShift" aria-label="Quick shift" aria-pressed="false" title="Quick shift · 4 min"><svg viewBox="0 0 24 24"><circle cx="12" cy="14" r="8"/><path d="M10 2H14M12 2V6M12 14L16 10M18 8L20 6"/></svg></button>
+ <button id="shortShift" aria-label="Quick shift" aria-pressed="false" title="Quick loop · 4 min 40 s"><svg viewBox="0 0 24 24"><circle cx="12" cy="14" r="8"/><path d="M10 2H14M12 2V6M12 14L16 10M18 8L20 6"/></svg></button>
  <button id="takeKeys" aria-label="Start shift" title="Start shift"><svg viewBox="0 0 24 24"><path d="M6 3L21 12L6 21Z"/></svg></button>
  <button id="dispatchVoice" aria-label="Dispatcher voice" title="Dispatcher voice" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10V11A7 7 0 0 0 19 11V10M12 18V22M9 22H15"/></svg></button>
  <button id="fullscreen" hidden aria-label="Enter fullscreen" title="Enter fullscreen · F"><svg viewBox="0 0 24 24"><path d="M3 9V3H9M15 3H21V9M21 15V21H15M9 21H3V15"/></svg></button>
  <button id="score" aria-label="Sound" title="Sound" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M3 9H7L12 5V19L7 15H3ZM16 9Q19 12 16 15M19 6Q24 12 19 18"/></svg></button>
 </section>
 <aside id="ticket" hidden>
+ <button id="showTime" title="Loop clock · L" aria-label="Loop clock" aria-controls="timeline"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6V12L16 14"/></svg></button>
  <button id="waitShift" hidden aria-label="Wait" title="Wait · T"><svg viewBox="0 0 24 24"><path d="M3 5L12 12L3 19ZM12 5L21 12L12 19Z"/></svg></button>
- <button id="restartShift" hidden aria-label="New shift"><svg viewBox="0 0 24 24"><path d="M4 10A8 8 0 1 1 6 18M4 4V10H10"/></svg></button>
+ <button id="restartShift" hidden aria-label="Return to 6 PM" title="Return to 6 PM · Shift + R"><svg viewBox="0 0 24 24"><path d="M4 10A8 8 0 1 1 6 18M4 4V10H10"/></svg></button>
+</aside>
+<aside id="timeline" hidden aria-label="Loop clock">
+ <div><output id="loopTime"></output><span id="loopElapsed"></span><button id="closeTime" aria-label="Close clock">×</button></div>
+ <input id="seekTime" aria-label="Loop position" type="range" min="0" step=".1" value="0">
+ <div><button id="backTime">−15 s</button><button id="pauseTime">Pause</button><button id="nextTime">+15 s</button>
+ <select id="timeRate" aria-label="Clock speed"><option value=".25">¼×</option><option value=".5">½×</option><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option><option value="6">6×</option><option value="12">12×</option><option value="30">30×</option></select></div>
+ <div><button id="crossTime" title="Approach to the 6:45 crossing">Crossing</button><button id="strikeTime">Midnight</button><button id="turnTime">Reversal</button><button id="endTime" title="Last five seconds">Collapse</button></div>
 </aside>
 <div id="erasure" hidden></div>
 
-<canvas id="view"></canvas><output id="build" data-version="3012a5ce"></output>
+<canvas id="view"></canvas><output id="build" data-version="d9ee27dc"></output>
 <div id="dash" hidden>
 <svg aria-hidden="true" viewBox="0 0 1280 192" preserveAspectRatio="none">
  <defs>
@@ -188,7 +205,7 @@ body:not(.controls) #ticket #waitShift,body:not(.controls) #pauseKey,.editing #t
 </aside>
 <div id="stops"><select id="district" aria-label="Visit location"><option value="">27 · Visit…</option></select><select id="quality" aria-label="Quality"><option>Low</option><option>Medium</option><option selected>High</option></select><select id="trim" aria-label="Meter style"><option>Flush</option><option>Low mount</option><option>Hidden</option></select><button id="cameraTool">Camera</button><button id="eventTool" hidden>Events · E</button></div>
 
-<section id="help" hidden><b>CITY CAB CO. &nbsp; / &nbsp; 27</b><br>Laurel Drive · Facing downhill<br>Follow Oak Terrace to Grant Street for Union Station.<br><span class="keyboardHelp">Hold ↑ to accelerate. Steer with ← → and brake with ↓.<br>Release ↓ at a stop, then hold it again to reverse.<br>WASD works too. Space always brakes.<br>V cycles meter styles. N cycles weather. Shift+M opens the developer map.</span><span class="touchHelp">Push up to drive and angle left or right to steer.<br>Let go to coast. Pull down to brake.<br>At a stop, release and pull down again to reverse.<br>The meter starts and stops automatically.</span><br><button id="start">Take the wheel<span class="keyboardHelp"> · Enter</span></button></section>
+<section id="help" hidden><b>CITY CAB CO. &nbsp; / &nbsp; 27</b><br>Laurel Drive · Facing downhill<br>Follow Oak Terrace to Grant Street for Union Station.<br><span class="keyboardHelp">Hold ↑ to accelerate. Steer with ← → and brake with ↓.<br>Release ↓ at a stop, then hold it again to reverse.<br>WASD works too. Space always brakes.<br>L opens the loop clock during a shift. V cycles meter styles. N cycles weather. Shift+M opens the developer map.</span><span class="touchHelp">Push up to drive and angle left or right to steer.<br>Let go to coast. Pull down to brake.<br>At a stop, release and pull down again to reverse.<br>The meter starts and stops automatically.</span><br><button id="start">Take the wheel<span class="keyboardHelp"> · Enter</span></button></section>
 <output id="weatherNotice" hidden></output>
 <div id="curb" hidden></div>
 <div id="riverEnd">END OF SHIFT<small>Returning to the last checkpoint</small></div>
@@ -4268,6 +4285,7 @@ function streetSolids(terrain=()=>0){
   return 1
  }
  function strike(b,u,v,force,lateral=0,blast=false){
+  if(!blast)solids.remember?.(b);
   b.u=u;b.v=v;b.time=0;b.force=force;
   b.from=b.amount||0;
   // A sheared mast skids out to the side of the bumper it struck.
@@ -4301,7 +4319,8 @@ function streetSolids(terrain=()=>0){
   return treads.get(key(x,z))?.find(r=>Math.abs(x-r.x)<=r.a&&Math.abs(z-r.z)<=r.b)
  }
  const cameraReach=(x,y,z,dx,slope,dz,length,extra=[])=>reach(x,z,dx,dz,length,sight,.18,{y,slope,extra});
- return {add,hit,reach,cameraReach,clear,strike,fallPose,movingProps,free,addTread,tread}
+ const solids={add,hit,reach,cameraReach,clear,strike,fallPose,movingProps,free,addTread,tread};
+ return solids
 }
 // The street graph supplies pavement boundaries and signs, never a target turn.
 // A quarter-turn flag trips the latch before the numbered drums settle.
@@ -4390,7 +4409,7 @@ function makeCab(town){
  function limit(r){return r.bridge?5.75:r.alley?5.4:r.name==='Oak Ter'?9.65:r.wharf?9.8:10.55}
  let x,z,yaw,speed,wheel,link,spin,depth;
  let contact,cooldown=0,frontSide=0,rearSide=0;
- let front=0,rear=0,checkpoint,sinking=null,release=false;
+ let writtenOff=false,front=0,rear=0,checkpoint,sinking=null,release=false;
  const outside=(x,z)=>Math.max(Math.abs(x),Math.abs(z))>1785;
  function save(){checkpoint={x,z,yaw,link,front,rear,frontSide,rearSide}}
  function reset(){
@@ -4398,7 +4417,7 @@ function makeCab(town){
   impact=powered=release=false;downMode=sinking=null;depth=0;stop()
  }
  function jump(name){
-  town.escape?.reset();
+  writtenOff=false;town.escape?.reset();
   const p=town.places[name];
   link=p.link;
   yaw=Math.atan2(link.dz,link.dx);
@@ -4584,7 +4603,6 @@ function makeCab(town){
  }
  function pose(){return {x,z,meter,forHire:!meter.active,powered,front,rear,frontSide,rearSide,sink:sinking?.time||0,shore:sinking?.shore,entry:sinking?.dir,splashX:sinking?.splashX,splashZ:sinking?.splashZ,depth,impact,dx:Math.cos(yaw),dz:Math.sin(yaw)}}
  jump('Cab Stand');
- let writtenOff=false;
  function writeOff(){
   stop();dent(1,1,.65);dent(-1,.42,.65);writtenOff=true;cab.onImpact?.('car',1)
  }
@@ -6696,11 +6714,11 @@ function heightsTracks(T,scene,shader,surface){
  return {record,breakPath(){tails.length=0},clear(){count=0;tails.length=0;geo.setDrawRange(0,0)}}
 }
 
-// 8 pm starts with a dusting. The storm intensifies through the shift.
+// 6 pm starts with a dusting. The storm intensifies through the shift.
 // Keep the normalized driving resistance independent of the unit in metres.
 const fullSnow=1.83;
 function shiftSnow(minutes){
- const t=Math.max(0,Math.min(1,(minutes-480)/240));
+ const t=Math.max(0,Math.min(1,(minutes-360)/360));
  return .055+(fullSnow-.055)*t*(1.45-.45*t)
 }
 
@@ -8202,7 +8220,7 @@ function nightTraffic({T,shape,bake,scene,U}){
  const pools=U.passing.value;
  for(const [side,t,v,variant] of [[1,126,8.9,0],[-1,144,7.9,1],[-1,446,8.2,5],[1,762,7.5,3]]){
   const route=circuit(side),group=new T.Group();scene.add(group);
-  const car={side,route,group,t,v,speed:v,...route.sample(t)};
+  const car={side,route,group,t,start:t,v,speed:v,...route.sample(t)};
   car.feed=typeof town!=="undefined"?town.events?.mobile(car):null;
   streetCoach(shape,0,0,0,4.75,variant,0x171b1e,.12+.23*cars.length);bake(group,car);
   // The atmosphere pass reads each pair of lenses from U.passing.
@@ -8265,7 +8283,13 @@ function nightTraffic({T,shape,bake,scene,U}){
    pools[i].set(m.x,m.z,Math.cos(group.rotation.y),-Math.sin(group.rotation.y))
   }
  }
- return {cars,update,contact,intersects}
+ function reset(){
+  for(const m of cars){
+   delete m.blast;
+   Object.assign(m,m.route.sample(m.start),{t:m.start,speed:m.v,wait:0,kick:0,damage:0})
+  }
+ }
+ return {cars,update,contact,intersects,reset}
 }
 
 </script>
@@ -9484,6 +9508,7 @@ function createEvents({T,U,scene}){
  let enabled=false,desk,ui,config,mode,time=0,end=0,active=false,paused=false,paths,peak;
  // Midnight uses separate local clocks. Both final fronts travel at the
  // same speed so the lights always fail after the pressure arrives.
+ let reversing=false,seeking=false;
  let driver,combined=false,blastTime=0,blackTime=0,chargeTime=0;
  const masts=[],falls=new Map(),impulses=new Map(),axis=new T.Vector3(),pivot=new T.Matrix4();
  const lead=1.25,chargeAt=4.75;
@@ -9559,8 +9584,17 @@ function createEvents({T,U,scene}){
    }
   }
  }
- function restore(){
-  town.escape?.reset();town.events.slideGate?.(0);
+ function straighten(b){
+   delete b.settled;
+   for(const {mesh,i,m,type} of b.parts){
+    mesh.setMatrixAt(i,type==='blownSnow'?buried:m);mesh.instanceMatrix.needsUpdate=true
+   }
+   for(const {mesh,rest} of b.plates||[]){mesh.matrix.copy(rest);mesh.matrixWorldNeedsUpdate=true}
+   for(const {p,i,attr} of b.dots||[]){attr.setXYZ(i,p.x,p.y,p.z);attr.needsUpdate=true}
+ }
+ function restore(keepDriver=false){
+  if(!keepDriver)town.escape?.reset();
+  town.events.slideGate?.(0);
   spray.visible=false;
   for(const fall of falls.values())fall.restore();
   falls.clear();
@@ -9577,12 +9611,7 @@ function createEvents({T,U,scene}){
   }
   impulses.clear();
   for(const b of changes){
-   delete b.settled;
-   for(const {mesh,i,m,type} of b.parts){
-    mesh.setMatrixAt(i,type==='blownSnow'?buried:m);mesh.instanceMatrix.needsUpdate=true
-   }
-   for(const {mesh,rest} of b.plates||[]){mesh.matrix.copy(rest);mesh.matrixWorldNeedsUpdate=true}
-   for(const {p,i,attr} of b.dots||[]){attr.setXYZ(i,p.x,p.y,p.z);attr.needsUpdate=true}
+   straighten(b)
   }
   for(const [panel,old] of dents){
    const a=panel.mesh.geometry.attributes.dent;
@@ -9649,7 +9678,10 @@ function createEvents({T,U,scene}){
   let count=0;
   for(const b of buildings){
    const severity=hit(b);
-   if(!severity||!b.parts)continue;
+   if(!severity||!b.parts){
+    if(reversing&&changes.delete(b))straighten(b);
+    continue
+   }
    const age=blastTime-distance(b)/config.speed;
    if(!b.plates&&age<2.2&&severity>.05&&Math.hypot(eye.x-b.x,eye.z-b.z)<220){
     if(b.w)powder(b,age,severity);
@@ -9664,7 +9696,7 @@ function createEvents({T,U,scene}){
      shard.updateMatrix();chips.setMatrixAt(count++,shard.matrix)
     }
    }
-   if(b.settled)continue;
+   if(b.settled&&age>=2.6)continue;
    b.settled=age>=2.6;
    changes.add(b);
    const d=Math.max(.01,distance(b)),dx=(b.x-origin[0])/d,dz=(b.z-origin[1])/d;
@@ -9684,6 +9716,9 @@ function createEvents({T,U,scene}){
   chips.visible=count>0;chips.count=count;chips.instanceMatrix.needsUpdate=true;
   if(config.damage)for(const mast of masts){
    const d=distance(mast),age=blastTime-d/config.speed;
+   if(reversing&&age<=0&&falls.has(mast)){
+    falls.get(mast).restore();falls.delete(mast)
+   }
    if(age<=0||d>=config.range||d<.01)continue;
    if(!falls.has(mast)){
     if(mast.disabled||mast.amount||town.solids.movingProps.has(mast))continue;
@@ -9698,14 +9733,18 @@ function createEvents({T,U,scene}){
    const p=car.group.position;
    U.passing.value[i].set(p.x,p.z,Math.cos(car.a),Math.sin(car.a))
   }
-  throwCar(cab,cab,view,follow)
+  throwCar(cab,cab,view,follow);
+  if(reversing&&blastTime<=0)impulses.delete(cab)
  }
  // Capture the incident direction once. A broadside exposes more bodywork
  // and has a shorter lever to the outer tyres than an end-on impact.
  function throwCar(car,group,view,follow){
   const player=car===group,parked=!group,o=player?group.position:car;
   let state=impulses.get(car);
+  // Never drag a repaired taxi back to its impact point.
+  if(reversing&&player)return;
   if(!state){
+   if(reversing&&!seeking)return;
    const d=distance(o),age=blastTime-d/config.speed;
    if(age<=0||d<.01||d>=config.range)return;
    const u=(o.x-origin[0])/d,v=(o.z-origin[1])/d;
@@ -9743,8 +9782,17 @@ function createEvents({T,U,scene}){
    }
   }
   const {x,z,u,v,side,slide,force,at,height}=state;
-  const age=blastTime-at;
-  if(age<0||state.done)return;
+  const age=Math.max(0,blastTime-at);
+  if(state.done&&(!reversing||age>=Math.max(1.32,(state.duration||0)+.28)))return;
+  if(reversing&&!age){
+   impulses.delete(car);changes.delete(car);delete car.overturned;
+   const panel=car.parts?.find(p=>p.type==='body');
+   if(dents.has(panel)){
+    const a=panel.mesh.geometry.attributes.dent;
+    a.setXYZ(panel.i,...dents.get(panel));a.needsUpdate=true;dents.delete(panel)
+   }
+   if(!parked){delete car.blast;Object.assign(car,car.route.sample(car.t));group.position.set(car.x,0,car.z);return}
+  }
   const t=clamp(age/(.38+.64*force)),flight=4*t*(1-t);
   const lift=flight*force*(.88+.69*force);
   const tilt=flight*force*(.27+.36*side);
@@ -9781,7 +9829,7 @@ function createEvents({T,U,scene}){
    state.done=age>=Math.max(1.32,(state.duration||0)+.28);return
   }
   if(player){
-   if(follow&&!paused&&driver&&age<1.45){
+   if(follow&&!paused&&!seeking&&driver&&age<1.45){
     const delta=drift-state.last;
     if(delta>0)driver.shove(delta*u,delta*v)
    }
@@ -9881,7 +9929,7 @@ function createEvents({T,U,scene}){
   cabFeed.x=cab.position.x;cabFeed.z=cab.position.z;
   let v=town.escape?.repaired?1:voltage(cabFeed);
   cabFeed.stalled=stalled(cabFeed,v);
-  if(onFoot()&&(!paused||time>=end)&&cabFeed.stalled&&blackTime>=distance(cabFeed)/config.speed)town.escape?.fail(driver);
+  if(!reversing&&onFoot()&&(!paused||time>=end)&&cabFeed.stalled&&blackTime>=distance(cabFeed)/config.speed)town.escape?.fail(driver);
   const dead=town.escape?.active;
   if(dead)v=town.escape.volts;
   U.ignition.value*=v;U.forHire.value*=dead?0:v;
@@ -9912,7 +9960,7 @@ function createEvents({T,U,scene}){
    }
    U.carPower.value.setScalar(1);U.sitePower.value.setScalar(1)
   }
-  restore();active=paused=false;time=0;
+  restore();seeking=reversing=active=paused=false;time=0;
   for(const v of [wave,power,clock,flash])v.set(0,0,0,0);
   arc([],null,0);status()
  }
@@ -9960,7 +10008,17 @@ function createEvents({T,U,scene}){
   for(const m of cab.children)if(m.isSprite&&m.position.z>2)m.material.opacity=1;
   listener.copy(view.position);
   if(!active||town.night?.paused)return;
-  if(!paused){
+  // Story time runs the combined strike outward once, then draws the
+  // wavefront back through town. The free-drive desk owns its own clock.
+  const field=town.night?.fieldSeconds;
+  if(field!=null){
+   const turn=turnAt(config);
+   if(reversing!==(field>turn)){
+    reversing=field>turn;town.events.audio?.clear()
+   }
+   if(seeking&&reversing&&!town.escape?.repaired)town.escape?.fail(driver);
+   time=reversing?turn*clamp((loopClock.collapse-field)/(loopClock.collapse-turn)):field
+  }else if(!paused){
    time=Math.min(end,time+dt);
    if(time>=end){paused=true;status()}
   }
@@ -9973,14 +10031,16 @@ function createEvents({T,U,scene}){
   const phase=lightning?time:chargeTime,duration=combined&&lightning ? .9 : c.duration;
   const audio=town.events.audio;
   if(audio){
-   if(paused||town.night?.paused)audio.clear();
+   if(paused||town.night?.paused||town.night?.clockRate===0||seeking)audio.clear();
    else{
     const dx=(lightning||combined?peak[0]:origin[0])-listener.x,dz=origin[1]-listener.z;
     const d=Math.hypot(dx,peak[1]-listener.y,dz);
     right.set(1,0,0).applyQuaternion(view.quaternion);
     const pan=.84*(dx*right.x+dz*right.z)/Math.max(1,d);
     const range=distance(listener);
-    if(combined){
+    if(reversing){
+     audio.reverse?.(time,chargeTime,blastTime-range/c.speed,c.duration,pan)
+    }else if(combined){
      audio.frame({energy:c.energy},true,time,d,range,pan);
      if(time>=lead&&blackTime<0)audio.frame({strength:65,speed:Math.max(450,c.range/3),range:c.range},false,time-lead,d,range,pan);
      if(chargeTime>=0)audio.frame({energy:c.energy,duration:c.duration},false,chargeTime,d,range,pan);
@@ -9999,11 +10059,11 @@ function createEvents({T,U,scene}){
   arc(lightning||!energy?paths:climbing(phase/duration),view.position,
    energy*(lightning?3.8:1.12),c.seed*255+(lightning?0:Math.floor(phase*8)),c.jitter*.01);
   particles=0;
-  if(shock){
+  if(shock||reversing&&(falls.size||impulses.size||changes.size)){
    wreck(view.position,cab,view,follow);
    const kick=o=>shock*clamp((c.range-distance(o))/40)*Math.exp(-Math.abs(r-distance(o))/21);
    U.taxi.value.y=cab.position.y-.01;
-   if(!paused)view.rotateX(.011*kick(view.position)*Math.sin(time*37))
+   if(!paused&&!reversing)view.rotateX(.011*kick(view.position)*Math.sin(time*37))
   }
   if(time>=end&&!shock&&!onFoot()){
    for(const v of [wave,power,clock,flash])v.set(0,0,0,0)
@@ -10012,14 +10072,16 @@ function createEvents({T,U,scene}){
   if(c.strength)supply(cab);
   if(onFoot()){
    const standby=feed(305,520).value;
+   // Latch the escape route open while the power sequence unwinds.
    const slide=clamp((blackTime-c.hold-1.1)/2.5);
-   town.events.slideGate?.(standby>.9&&c.range>20?slide*slide*(3-2*slide):0)
+   town.events.slideGate?.(reversing?1:standby>.9&&c.range>20?slide*slide*(3-2*slide):0)
   }
   if(power.x>.8&&blackTime>=0&&blackTime<c.range/c.speed+1.7)sparks(view.position);
   spray.visible=particles>0;
   if(particles){
    dust.setDrawRange(0,particles);xyz.needsUpdate=tint.needsUpdate=true
   }
+  seeking=false;
   if(!desk.hidden&&(!paused||town.escape?.active))status()
  }
  function status(){
@@ -10095,10 +10157,20 @@ function createEvents({T,U,scene}){
   choose();
   if(new URLSearchParams(location.search).has('events'))toggle(true)
  }
+ function turnAt(c){return chargeAt+c.duration+1.6+c.range/c.speed}
+ function seekField(field){
+  // Rebuild the wave from undamaged poses. Keep the driver and battery
+  // across jumps within the aftermath, until we cross back before impact.
+  const p=driver.pose();
+  const hitAt=chargeAt+config.duration+1.6+distance(p)/config.speed;
+  restore(field>=hitAt);
+  town.events.audio?.clear();
+  seeking=true
+ }
  function aftermath(car){
   driver=car;ui('mode').value='Aftermath · On foot';choose();fire()
  }
- return {aftermath,update,feed,connect,bulb,bind,address,addresses,mobile,mount,towers,cars,masts,target,get stalled(){return !!cabFeed.stalled||!!town.escape?.active},enable(car){driver=car;enabled=true;el('eventTool').hidden=false}}
+ return {seekField,get turnAt(){return turnAt(presets['Aftermath · On foot'])},get reversing(){return reversing},reset,aftermath,update,feed,connect,bulb,bind,address,addresses,mobile,mount,towers,cars,masts,target,get stalled(){return !!cabFeed.stalled||!!town.escape?.active},enable(car){driver=car;enabled=true;el('eventTool').hidden=false}}
 }
 
 </script>
@@ -13147,7 +13219,7 @@ function cityCamera({T,powder,banks,mirror,vapor,updateFigureDetail,animateStree
    const damage=(end>0?front:rear)*(1-.66*T.MathUtils.smoothstep(Math.abs(lamp.position.x-offset),.17,1.46));
    lamp.position.z=end*(2.33-.42*damage)
   }
-  const minutes=town.night?.minutes??(opening?480:null);
+  const minutes=town.night?.minutes??(opening?360:null);
   if(minutes!=null){
    const settled=shiftSnow(minutes);
    if(Math.abs(settled-town.snowMetres)>.015)tracks.clear();
@@ -13302,13 +13374,16 @@ function cityCamera({T,powder,banks,mirror,vapor,updateFigureDetail,animateStree
   for(const {mesh} of groups)mesh.visible=mesh.boundingSphere.distanceToPoint(view.position)<U.twigRange.value+2;
   view.getWorldDirection(U.snowCenter.value).multiplyScalar(12+U.cutaway.value).add(view.position);
   const gust=.72*Math.sin(.49*U.clock.value)+.34*Math.sin(1.22*U.clock.value);
-  const dxWind=dt*(-1.12+gust)*(weather===2?1.45:1),dzWind=dt*.2;
+  // Reverse only the weather, leaving input, tracks and walking at real speed.
+  const weatherDt=(town.events.reversing?-dt*.39:dt)*(town.night?.fieldSeconds!=null?town.night.clockRate??1:1);
+  U.flakeTime.value+=weatherDt;
+  const dxWind=weatherDt*(-1.12+gust)*(weather===2?1.45:1),dzWind=weatherDt*.2;
   U.snowWind.value.x+=dxWind;
   U.snowWind.value.y+=dzWind;
   // Suppress trails for one frame after teleports, edits and shot changes.
   const reset=cut||priorEye.distanceToSquared(view.position)>9||
    priorRotation.angleTo(view.quaternion)>.23||Math.abs(view.fov-priorFov)>3;
-  U.snowStep.value.set(dxWind,dzWind,reset||dt<.001?0:dt);
+  U.snowStep.value.set(dxWind,dzWind,reset||dt<.001?0:weatherDt);
   snowGeo.setDrawRange(0,snowfall[quality]*(weather===2?stormFactor:1));
 
   updateFigureDetail();
@@ -13337,7 +13412,14 @@ function cityCamera({T,powder,banks,mirror,vapor,updateFigureDetail,animateStree
    frames=0;since=now
   }
  }
- return {render,conditions}
+ function rewind(){
+  town.traffic.reset();town.restoreStreet();tracks.clear();
+  last=null;arm=11.8;lead=trainStart=0;
+  U.clock.value=U.flakeTime.value=U.wipeCycles.value=U.snowAge.value=0;
+  U.snowWind.value.set(0,0);
+  endCard.style.opacity=0
+ }
+ return {render,conditions,rewind}
 }
 
 </script>
@@ -14327,13 +14409,15 @@ function cabInterior(T,renderer,U){
 }
 
 </script>
-<script>// One unit is ten seconds on Bellhaven's clocks. The crossing always plays
+<script>// One simulation second is fifteen seconds on Bellhaven's clocks. The crossing always plays
 // at road speed, even when the rest of the shift is accelerated.
+const loopClock={start:360,hour:240,collapse:240};
+const midnight=6*loopClock.hour;
 const fareShots={mirror:11.65,map:14.05,taps:[1.26,1.78],yard:17.45,end:19.85};
 const freightWindow={x:305.1,z:419.8};
 function christmasEve(rate=1){
  const s={time:0,route:'waiting',pickup:null,van:null,auto:null,responders:false,ending:null};
- const crossing=180,midnight=1440;
+ const crossing=180;
  let delay=0,blocked=false,detour;
  const approach=crossing-16*rate;
  const near=(p,x,z,w,h)=>!p.sink&&Math.abs(p.x-x)<w&&Math.abs(p.z-z)<h;
@@ -14357,7 +14441,8 @@ function christmasEve(rate=1){
  }
  function step(dt,p,visible=()=>true){
   if(s.ending||s.pickup)return;
-  s.time=Math.min(midnight+6,s.time+dt*rate);
+  s.time+=dt*rate;
+  if(s.time>=midnight-1e-8)s.time=midnight;
   const t=(s.time-crossing)/rate;
   if(s.route==='waiting'&&t>=-12)s.route='driving';
   if(s.time<midnight&&(s.route==='waiting'||s.route==='fare'))recognize(p,visible);
@@ -14406,18 +14491,14 @@ function christmasEve(rate=1){
     s.auto={x:391+6.4*Math.cos(a),z:401+6.4*Math.sin(a),a:a+Math.PI/2}
    }else s.auto={x:Math.max(296,391-(d-489)),z:407.4,a:Math.PI}
   }
-  if(s.time>=midnight){
-   if(['shield','delay','delivered'].includes(s.route)){
-    if(s.time>=midnight+6)s.ending='christmas'
-   }else s.ending='pulse'
-  }
+  if(s.time>=midnight)s.ending='pulse'
  }
  function nextStop(p){
   if(s.pickup||p.sink||Math.abs(p.speed)>.65||s.ending)return;
   if(s.time<approach)return approach;
   if(s.time<=crossing+rate)return;
   if(s.time<198)return 198;
-  if(s.time<1434)return 1434
+  if(s.time<midnight-6)return midnight-6
  }
  function wait(p){
   // Never skip a moving collision, or silently jump past a pickup.
@@ -14440,7 +14521,7 @@ function nightScene({T,scene,shape,bake,person,lit,halo,cast,U},rate){
     shape(-.85,1.15,side*.9,.17,.59,.06,0x932b1c)
    }
   }
-  if(town.afterDark)owner.feed=town.events.feed(194,123);
+  owner.feed=town.events.feed(194,123);
   bake(group,owner);scene.add(group);
   const lamps=U.storyCars.value[slot++];
   const beacon=emergency&&halo(group,0,style===4?2.04:1.56,0,7,5,[1.7,.045,.009]);
@@ -14453,8 +14534,9 @@ function nightScene({T,scene,shape,bake,person,lit,halo,cast,U},rate){
    lamps.set(p.x,group.position.y,p.z,p.a);
    if(beacon)beacon.opacity=flash
   }
-  if(owner.feed)town.events.connect(owner.feed,v=>{
-   if(!v){lamps.y=-10000;if(beacon)beacon.opacity=0}
+  town.events.connect(owner.feed,v=>{
+   lamps.y=group.visible&&v>0?group.position.y:-10000;
+   if(beacon)beacon.opacity=group.visible?v*.55:0
   });
   return {move,owner}
  }
@@ -14473,15 +14555,22 @@ function nightScene({T,scene,shape,bake,person,lit,halo,cast,U},rate){
  shape(296,6.88,420,.33,.39,.33,lit(80));
  bake(signal);
  const glow=halo(signal,296,6.9,419.8,5,5,[1,.34,.09]);
- if(town.afterDark)town.events.connect(town.events.feed(296,420),v=>{if(!v)glow.opacity=0});
+ town.events.connect(town.events.feed(296,420),v=>{glow.opacity=.25*v});
  const parked=town.solids.add('parked',86,125.6,4.75,2);
  const atYard=town.solids.add('parked',296,407.4,4.75,2);
  function obstacle(p){
-  town.solids.add('wreck',p.x,p.z,4.75,2,-p.a)
+  let box=wrecks.find(b=>b.x===p.x&&b.z===p.z&&b.s===Math.sin(p.a));
+  if(!box){box=town.solids.add('wreck',p.x,p.z,4.75,2,-p.a);wrecks.push(box)}
+  box.disabled=false
  }
  const patrol={x:181,z:123,a:.12},medic={x:204,z:126,a:Math.PI};
- let crashed=false,arrived=false,fullPower;
+ const wrecks=[];
+ let crashed=false,arrived=false;
  return s=>{
+  if(s.time===0&&crashed){
+   for(const box of wrecks)box.disabled=true;
+   crashed=arrived=false
+  }
   parked.disabled=s.auto.x!==86;
   atYard.disabled=s.auto.x!==296||s.auto.z!==407.4;
   const atGate=s.route==='delivered'||!atYard.disabled;
@@ -14501,19 +14590,10 @@ function nightScene({T,scene,shape,bake,person,lit,halo,cast,U},rate){
   town.convoy=s.route==='wreck'?[]:[s.auto];
   if(s.van&&!s.impact&&s.route!=='wreck')town.convoy.push(s.van);
   coupe.move(s.auto);truck.move(s.van);
-  if(!town.afterDark&&s.time>=1428&&['wreck','fare'].includes(s.route)){
-   fullPower??=[U.lights.value,U.interior.value,U.windows.value];
-   const left=(1440-s.time)/rate;
-   const power=left<.85?0:left<2?.36:left<3.5?.75:1;
-   U.lights.value=fullPower[0]*power;U.interior.value=fullPower[1]*power;U.windows.value=fullPower[2]*power
-  }else if(fullPower){
-   [U.lights.value,U.interior.value,U.windows.value]=fullPower;
-   fullPower=null
-  }
   const pulse=.5+.5*Math.sin(U.clock.value*8);
   police.move(s.responders&&patrol,pulse);ambulance.move(s.responders&&medic,1-pulse);
   responders.visible=s.responders;
-  glow.opacity=s.route==='delivered'||s.ending==='christmas'?.14:.25+.7*pulse;
+  glow.opacity=s.route==='delivered'?.14:.25+.7*pulse;
   if(!crashed&&(s.route==='wreck'||s.impact)){
    crashed=true;obstacle(s.van);
    town.damageCar(truck.owner,s.van.x,s.van.z+2,1,true);
@@ -14525,15 +14605,14 @@ function nightScene({T,scene,shape,bake,person,lit,halo,cast,U},rate){
  }
 }
 
-// The office is outside game time. A reload on erasure also restores every
-// broken lamp, parked car, track and traffic position from the original seed.
+// Reuse the same city and cast on every return to the cab stand.
 function openShift(car,world,depart,clear){
  const office=el('office'),ticket=el('ticket'),params=new URLSearchParams(location.search);
- let run,paint,weather=0,lastRoute,locked=false;
+ let run,paint,weather=0,lastRoute,decisions=[];
  let remembered=false;
  try{remembered=sessionStorage.getItem('27-crossing')==='yes'}catch{}
  function pencil(){
-  return '<g transform="translate(197 120) rotate(-8)" stroke="#9d3527" fill="none" stroke-width="4"><path d="M-14 -14L14 14M14 -14L-14 14"/><text x="0" y="-22" fill="#9d3527" stroke="none" font-size="24" font-style="italic">8:30</text></g>'
+  return '<g transform="translate(197 120) rotate(-8)" stroke="#9d3527" fill="none" stroke-width="4"><path d="M-14 -14L14 14M14 -14L-14 14"/><text x="0" y="-22" fill="#9d3527" stroke="none" font-size="24" font-style="italic">6:45</text></g>'
  }
 
  const player=()=>({...car.pose(),speed:car.speed,writtenOff:car.writtenOff});
@@ -14562,6 +14641,7 @@ function openShift(car,world,depart,clear){
   if(!run?.s.pickup)return;
   latch(run.s.pickup);
   run.finishPickup();paint(run.s);
+  decisions.push({time:run.s.time,route:run.s.route});
   document.body.classList.remove('pickup');
   clear()
  }
@@ -14569,10 +14649,9 @@ function openShift(car,world,depart,clear){
   phase='road';office.hidden=true;office.classList.remove('roll');
   if(play.blur)play.blur();
   if(free){town.events?.enable(car);town.showPickupStudy?.();return}
-  town.afterDark=params.has('aftermath');
   const rate=quick?6:1;
   run=christmasEve(rate);
-  paint=town.createNight(rate);
+  paint??=town.createNight(rate);
   car.jump('Cab Stand');car.restorePose(rankPose);depart();
   ticket.hidden=false;
   tick(0);
@@ -14580,23 +14659,57 @@ function openShift(car,world,depart,clear){
   // the first interior frame, including when a key skips the ignition.
   world.render(car.pose(),true,0,false,car.spin)
  }
+ let field=null,blink=0;
+ const veil=el('erasure');
+ function flash(){
+  veil.hidden=false;veil.style.opacity=1;blink=.42
+ }
  function reset(){
-  try{sessionStorage.setItem('27-short',quick?'1':'0')}catch{}
-  location.reload()
+  if(!run||phase!=='road'||guide.visible||town.cinema.editing)return;
+  flash();car.onPulse?.();car.cancelThumb?.();
+  document.body.classList.remove('pickup');
+  decisions=[];preview=false;field=null;weather=0;lastRoute=null;
+  town.events?.reset();
+  world.rewind?.();
+  begin(false)
  }
  function wait(){
-  if(!run||locked||guide.visible||town.cinema.editing)return;
+  if(!run||field!==null||guide.visible||town.cinema.editing)return;
   run.wait(player());tick(0)
  }
  function tick(dt){
-  if(!run||locked||town.cinema.editing||run.s.ending)return;
+  if(!run||town.cinema.editing)return;
+  if(blink>0){
+   blink=Math.max(0,blink-dt);
+   veil.style.opacity=Math.min(1,(blink/.36)**2);
+   veil.hidden=!blink
+  }
+  if(car.pose().sink>=.85||car.writtenOff){reset();return}
+  if(field!==null){
+   field+=dt*pace();displayTime();
+   if(field>=loopClock.collapse-1e-8)reset();
+   return
+  }
   const p=player(),{s}=run;
-  run.step(dt,p,reserve);
-  // Re-seat after checkpoint recovery too. The latch handles repeat requests.
+  const advance=dt*pace();
+  if(dt&&!advance)return;
+  const rate=quick?6:1;
+  // At high rates one frame can span the whole collision window.
+  if(s.time<180&&s.time+advance>180){
+   const first=180-s.time;
+   run.step(first/rate,p,reserve);
+   if(!s.impact)run.step((advance-first)/rate,p,reserve)
+  }else run.step(advance/rate,p,reserve);
+  sync(p,false)
+ }
+ function sync(p,seeking){
+  const {s}=run;
+  if(lastRoute!==s.route&&['delay','shield'].includes(s.route))decisions.push({time:s.time,route:s.route});
+  displayTime();
   car.meter.setOccupied(s.route==='fare');
-  if(s.impact&&!car.writtenOff)car.writeOff();
-  if(s.route==='wreck'&&lastRoute!=='wreck'&&Math.hypot(p.x-197,p.z-123)<100)car.onImpact?.('car',1);
-  if(s.route==='wreck'&&!remembered&&Math.hypot(p.x-197,p.z-123)<48){
+  if(s.impact){car.writeOff();reset();return}
+  if(!seeking&&s.route==='wreck'&&lastRoute!=='wreck'&&Math.hypot(p.x-197,p.z-123)<100)car.onImpact?.('car',1);
+  if(!seeking&&s.route==='wreck'&&!remembered&&Math.hypot(p.x-197,p.z-123)<48){
    remembered=true;
    try{sessionStorage.setItem('27-crossing','yes')}catch{}
   }
@@ -14611,18 +14724,13 @@ function openShift(car,world,depart,clear){
   el('waitShift').hidden=!next;
   if(next&&el('waitShift').dataset.next!==String(next)){
    el('waitShift').dataset.next=String(next);
-   const m=Math.floor(next/6);
-   el('waitShift').title='Wait to '+(8+Math.floor(m/60))+':'+String(m%60).padStart(2,'0')+' · T'
+   const m=loopClock.start+Math.floor(next*60/loopClock.hour);
+   el('waitShift').title='Wait to '+Math.floor(m/60)+':'+String(m%60).padStart(2,'0')+' · T'
   }
-  el('restartShift').hidden=s.ending!=='christmas';
+  el('restartShift').hidden=false;
   if(s.ending==='pulse'){
-   if(town.afterDark){
-    clear();el('restartShift').hidden=false;
-    town.events.aftermath(car);return
-   }
-   locked=true;car.stop();car.onPulse?.();
-   el('erasure').hidden=false;
-   setTimeout(reset,3650)
+   clear();if(!seeking)flash();field=0;
+   town.events.aftermath(car)
   }
  }
  function marks(p){
@@ -14640,8 +14748,76 @@ function openShift(car,world,depart,clear){
  const play=el('takeKeys'),watch=el('shortShift'),radio=el('dispatchVoice'),score=el('score');
  const pressed=(button,value)=>button.setAttribute('aria-pressed',String(value));
  try{quick||=sessionStorage.getItem('27-short')==='1'}catch{}
+ // This transport controls the story and the field. Input, the driver and
+ // camera continue in real time, even while inspecting a frozen wave.
+ const panel=el('timeline'),slider=el('seekTime'),rateMenu=el('timeRate');
+ const length=midnight+loopClock.collapse;
+ let speed=quick?6:1,held=false,preview=false;
+ rateMenu.value=String(speed);
+ slider.max=String(length-.1);
+ const elapsed=()=>run.s.time+(field??0);
+ const pace=()=>held||preview?0:speed;
+ const two=n=>String(Math.floor(n)).padStart(2,'0');
+ const stamp=t=>Math.floor(t/60)+':'+two(t%60);
+ function displayTime(t=elapsed()){
+  if(panel.hidden)return;
+  const m=loopClock.start+t*60/loopClock.hour;
+  el('loopTime').textContent=t>=midnight?'Midnight +'+stamp(t-midnight):stamp(m)+' PM';
+  el('loopElapsed').textContent=stamp(t)+' / '+stamp(length);
+  if(!preview)slider.value=t
+ }
+ function toggleClock(){
+  panel.hidden=!panel.hidden;preview=false;
+  el('showTime').setAttribute('aria-expanded',String(!panel.hidden));
+  displayTime()
+ }
+ function seek(t){
+  preview=false;
+  if(!run||phase!=='road'||run.s.pickup||guide.visible||town.cinema.editing)return;
+  t=Math.max(0,Math.min(length-.1,t));
+  const target=Math.min(midnight,t);
+  if(target<run.s.time){
+   // Replay the scheduled crossing without inventing a passenger or
+   // colliding with the present-day cab at a time it never drove through.
+   if(field!==null)town.events.reset();
+   field=null;world.rewind?.();
+   run=christmasEve(quick?6:1);
+   run.step(0,rankPose,()=>false);paint(run.s);
+   decisions=decisions.filter(d=>d.time<=target);
+   if(decisions.length)run.s.route=decisions[decisions.length-1].route
+  }
+  if(field===null){
+   if(run.s.time<180&&target>=180){
+    run.s.time=180;run.step(0,rankPose,()=>false)
+   }
+   run.s.time=target;run.step(0,rankPose,()=>false);
+   sync(player(),true)
+  }
+  if(t>=midnight){
+   field=t-midnight;
+   town.events.seekField?.(field)
+  }
+  blink=0;veil.hidden=true;
+  displayTime()
+ }
+ el('showTime').onclick=el('closeTime').onclick=toggleClock;
+ slider.oninput=()=>{preview=true;displayTime(+slider.value)};
+ slider.onchange=()=>{seek(+slider.value);slider.blur?.()};
+ slider.onpointercancel=slider.onblur=()=>{preview=false};
+ slider.onpointerup=()=>{preview=false};
+ rateMenu.onchange=()=>{speed=+rateMenu.value;rateMenu.blur?.()};
+ el('pauseTime').onclick=()=>{
+  held=!held;pressed(el('pauseTime'),held);
+  el('pauseTime').textContent=held?'Play':'Pause'
+ };
+ el('backTime').onclick=()=>seek(elapsed()-15);
+ el('nextTime').onclick=()=>seek(elapsed()+15);
+ el('crossTime').onclick=()=>seek(180-16*(quick?6:1));
+ el('strikeTime').onclick=()=>seek(midnight);
+ el('turnTime').onclick=()=>seek(midnight+town.events.turnAt+.01);
+ el('endTime').onclick=()=>seek(length-5);
  pressed(watch,quick);
- watch.onclick=()=>{quick=!quick;pressed(watch,quick)};
+ watch.onclick=()=>{quick=!quick;speed=quick?6:1;rateMenu.value=String(speed);pressed(watch,quick)};
  const synth=window.speechSynthesis;
  const localVoice=()=>synth?.getVoices().find(v=>v.localService&&v.lang.startsWith('en'));
  const refresh=()=>{radio.hidden=phase==='pause'||!localVoice()};
@@ -14672,7 +14848,7 @@ function openShift(car,world,depart,clear){
   }
  }
  function pause(){
-  if(guide.visible||town.cinema.editing||locked||car.pose().sink)return;
+  if(guide.visible||town.cinema.editing||car.pose().sink)return;
   if(phase==='pause'){
    phase='road';office.hidden=true;return
   }
@@ -14690,7 +14866,6 @@ function openShift(car,world,depart,clear){
   }
  }
  function project(dt){
-  if(locked)return;
   const pickup=run?.s.pickup;
   if(phase==='road'&&pickup){
    const prevTime=pickup.t;
@@ -14748,6 +14923,18 @@ function openShift(car,world,depart,clear){
 
  addEventListener('keydown',e=>{
   if(e.ctrlKey||e.altKey||e.metaKey)return;
+  if(phase==='road'&&run&&!run.s.pickup&&!guide.visible&&!town.cinema.editing){
+   if(e.key.toLowerCase()==='l'){
+    e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)toggleClock();return
+   }
+   if(!panel.hidden&&panel.contains?.(e.target)&&/^(Arrow|Home|End|Page|Enter| )/.test(e.key)&&
+      (e.target.tagName!=='BUTTON'||['Enter',' '].includes(e.key))){
+    e.stopImmediatePropagation();return
+   }
+  }
+  if(phase==='road'&&run&&e.shiftKey&&e.key.toLowerCase()==='r'&&!guide.visible&&!town.cinema.editing){
+   e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)reset();return
+  }
   if(phase==='road'&&run?.s.pickup){
    e.stopImmediatePropagation();e.preventDefault();
    if(!e.repeat){
@@ -14756,9 +14943,9 @@ function openShift(car,world,depart,clear){
    }
    return
   }
-  if(phase!=='road'||locked){
+  if(phase!=='road'){
    e.stopImmediatePropagation();
-   if(e.repeat||locked)return;
+   if(e.repeat)return;
    if(phase==='pause'&&(e.key==='Escape'||e.key==='Enter')){e.preventDefault();pause()}
    else if(phase==='title'&&e.key==='Enter'&&e.target.tagName!=='BUTTON'){e.preventDefault();roll()}
    else if(phase!=='title'&&['Escape','Enter',' '].includes(e.key)){e.preventDefault();skip()}
@@ -14767,7 +14954,7 @@ function openShift(car,world,depart,clear){
   }else if(e.key.toLowerCase()==='t'&&!e.repeat)wait()
  },true);
  if(params.has('free')||params.has('scene')||params.has('events'))begin(true);
- return {tick,marks,project,get minutes(){return run?480+run.s.time/6:null},get paused(){return phase!=='road'||locked||!!run?.s.pickup},get engine(){return phase==='road'||phase==='start'&&seconds>=openingBeats.lights}}
+ return {tick,marks,project,get clockRate(){return pace()},get fieldSeconds(){return field},get minutes(){return run?loopClock.start+run.s.time*60/loopClock.hour:null},get paused(){return phase!=='road'||!!run?.s.pickup},get engine(){return phase==='road'||phase==='start'&&seconds>=openingBeats.lights}}
 }
 
 </script>
@@ -16026,7 +16213,48 @@ if(integrated){
  // Damage belongs to a body instance, including cars on moving circuits.
  // Transform the hit into that car's original panel coordinates, so a
  // parked car facing the other way also buckles at the correct corner.
+ // Only journal items touched by ordinary collisions. Wave damage has its
+ // own rest transforms and is unwound first, before these earlier changes.
+ const repairs=new Map();
+ obstacles.remember=b=>{
+  if(repairs.has(b))return;
+  const parts=(b.parts||[]).map(p=>[p,p.m.clone()]);
+  const shadow=b.shadow?.x,light=b.light?.clone(),pipe=parkedPipes[b.pipeIndex]?.p.clone();
+  repairs.set(b,()=>{
+   if(b.rankCab){
+    const u=b.rankCab.material[0].uniforms;
+    u.crush.value.set(0,0);u.crushSide.value.set(0,0);
+    b.rankCab.position.set(b.x,.055,b.z)
+   }
+   if(pipe)parkedPipes[b.pipeIndex].p.copy(pipe);
+   if(b.shadow)b.shadow.x=shadow;
+   if(light){
+    Object.assign(b.light.copy(light),{tiltX:0,tiltZ:0});
+    b.pool?.set(light.x,light.z);
+    if(b.hasDot){
+     const a=points.attributes.position;
+     a.setXYZ(b.dot,light.x,light.y-.03,light.z);a.needsUpdate=true
+    }
+    const f=b.light.feed;
+    f.broken=false;f.value=1;for(const apply of f.loads)apply(1)
+   }
+   if(b.kind)Object.assign(b,{amount:0,time:0,out:false,disabled:false,bendX:0,bendZ:0,drop:0,twist:0});
+   for(const [{mesh,i,m,type},rest] of parts){
+    mesh.setMatrixAt(i,m.copy(rest));mesh.instanceMatrix.needsUpdate=true;
+    if(type==='body'){
+     const a=mesh.geometry.attributes.dent;
+     a.setXYZ(i,0,0,0);a.needsUpdate=true
+    }
+   }
+  })
+ };
+ town.restoreStreet=()=>{
+  for(const repair of repairs.values())repair();
+  repairs.clear();movingProps.clear();dark.length=fragments.length=0;
+  nextScar=chips.count=U.scarCount.value=U.darkCount.value=0
+ };
  town.damageCar=(car,x,z,force,mobile)=>{
+  obstacles.remember(car);
   if(car.rankCab){
    const hit=car.rankCab.worldToLocal(new T.Vector3(x,0,z));
    const {crush,crushSide}=car.rankCab.material[0].uniforms;
@@ -16541,6 +16769,7 @@ const capacity=integrated?snowfall[2]*stormFactor:8200;
 const snowGeo=new T.BufferGeometry(),snow=new Float32Array(capacity*3);
 U.snowCenter={value:new T.Vector3()};
 U.snowWind={value:new T.Vector2()};
+U.flakeTime={value:0};
 U.snowStep={value:new T.Vector3()};
 U.snowPrevious={value:new T.Matrix4()};
 for(let i=0;i<snow.length;i++)snow[i]=rand()*42;
@@ -16552,6 +16781,7 @@ const flakes=new T.Points(snowGeo,shader(winterLighting+`
  uniform vec3 snowCenter;
  uniform vec2 snowWind;
  uniform vec3 snowStep;
+ uniform float flakeTime;
  uniform mat4 snowPrevious;
  uniform float snowfallRate;
  varying float fade,litSnow;
@@ -16577,6 +16807,7 @@ const flakes=new T.Points(snowGeo,shader(winterLighting+`
    // Wrap in world space around the view. The standalone study moves its seeds on the CPU.
    float id=float(gl_VertexID);
    float phase=6.283185*fract(id*.414214);
+   float clock=flakeTime;
    p.xz+=snowWind;
    p.x+=.52*(sin(clock+phase)-sin(phase));
    float fall=1.15+1.14*fract(id*.754878);
@@ -16844,6 +17075,7 @@ function winterSound(button,car){
   const annex=annexSound(ctx,master);
   town.events.audio={
    clear:annex.clear,
+   reverse(...args){if(enabled&&!document.hidden)annex.reverse(...args)},
    frame(...args){if(enabled&&!document.hidden)annex.frame(...args)}
   };
   function channel(source,volume){
@@ -16943,7 +17175,6 @@ function winterSound(button,car){
    tone.frequency.setValueAtTime(880,t);tone.frequency.exponentialRampToValueAtTime(30,t+1.4);
    const gain=channel(tone,.08);gain.exponentialRampToValueAtTime(.0001,t+1.5);
    tone.start(t);tone.stop(t+1.5);burst(2400,.38,.87);
-   master.gain.linearRampToValueAtTime(0,t+1.8)
   };
   car.onImpact=(kind,force,into=1)=>{
    if(!enabled||document.hidden)return;
@@ -17066,7 +17297,10 @@ function annexSound(ctx,master){
  function play(kind,age,duration,volume,cutoff,pan){
   if(age<0||age>=duration||volume<=0){stop(kind);return}
   if(!clips.has(kind)){
-   const samples=annexSample(kind,rate),clip=ctx.createBuffer(1,samples.length,rate);
+   const reverse=kind.startsWith('back-');
+   const samples=annexSample(reverse?kind.slice(5):kind,rate);
+   if(reverse)samples.reverse();
+   const clip=ctx.createBuffer(1,samples.length,rate);
    clip.getChannelData(0).set(samples);clips.set(kind,clip)
   }
   const clip=clips.get(kind),t=ctx.currentTime;
@@ -17098,7 +17332,13 @@ function annexSound(ctx,master){
   if(c.shock)play('pressure',age+pressureLead,2.8,.47*c.shock*.01*edge*(.64+.36*near),4700,pan*.18);
   if(c.strength)play('relay',age,.62,.26*c.strength*.01*edge,3500,0)
  }
- return {frame,clear}
+ // Reverse the transients separately so the cab and footsteps stay live.
+ function reverse(time,charge,pressure,duration,pan){
+  play('back-pressure',(2.8-pressureLead-pressure)*2.4,2.8*2.4,.26,2300,pan*.25);
+  play('back-stack',(duration-charge)*2,duration*2,.14,2800,pan);
+  play('back-thunder',(4-time)*2,8,.17,1900,pan*.45)
+ }
+ return {frame,clear,reverse}
 }
 
 </script>
