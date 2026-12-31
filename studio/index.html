@@ -1,0 +1,30 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>27 · Performance Studio</title><link rel="stylesheet" href="studio.css"></head>
+<body><header><b>27</b><strong>Character &amp; Performance Studio</strong><span>Bellhaven &nbsp; / &nbsp; 1966</span><a id="matchLink" href="match/index.html">Reference match ↗</a><a href="review/index.html">Cast sheets ↗</a><a href="../index.html">Game ↗</a></header>
+<main><section><div id="stage">
+<canvas id="screen"></canvas><div id="grain"></div><img id="art" hidden src="../generated_images/exec-91e35cfd-7a90-4696-a931-5fa5eadedef1.png" alt="Original Traveler design">
+<div id="sub"></div><div id="shot"></div><div id="stats" hidden></div><button id="full" title="Fullscreen · F" aria-label="Fullscreen">⛶</button>
+</div>
+<div class="transport"><button id="play" aria-label="Play or pause" title="Space">▶</button><button id="restart" title="Replay" aria-label="Replay">↺</button><output id="tc"></output><input aria-label="Scene time" id="time" type="range" min="0" max="34" step=".01" value="0"><select id="speed" aria-label="Playback speed"><option value=".25">¼×</option><option value=".5">½×</option><option selected value="1">1×</option><option value="1.5">1½×</option></select></div>
+<div id="beats"></div>
+</section><aside><small id="location"></small>
+<div class="casting"><button id="prev" aria-label="Previous character" title="Previous character [">‹</button><select id="person" aria-label="Character"></select><button id="next" aria-label="Next character" title="Next character ]">›</button></div>
+<label id="modelRow">Model<select id="model"><option value="blender">Blender study</option><option value="original">Original</option><option value="clay">Clay</option><option value="body">Body study</option></select></label>
+<label>Movement<select id="take"></select></label>
+<div class="checks"><label>Rig<input id="bones" type="checkbox"></label><label>Cloth guides<input id="cloth" type="checkbox"></label><label>Once<input id="once" type="checkbox"></label></div><div class="checks"><label id="cutLabel">Cutaway<input id="cut" type="checkbox"></label></div>
+<div id="modes"><button>01 &nbsp; Visual only</button><button>02 &nbsp; Text only</button><button>03 &nbsp; Dialogue</button><button class="on">04 &nbsp; Selective speech</button></div>
+<p id="hint"></p>
+<label>Subtitles<select id="lang"><option>English</option><option>Español</option><option>Français</option><option>Off</option></select></label>
+<label>Voice<select id="voice"><option>Station</option><option>Whisper</option></select></label>
+<label>Sound<input type="range" id="volume" value="72"></label>
+<hr>
+<label>Camera<select id="cam"><option>Sequence</option><option>Portrait</option><option>Profile</option><option>Full length</option><option>Turnaround</option><option>Original art</option><option>Front</option><option>Back</option><option>Three-quarter</option><option>Action</option></select></label>
+<label>Lighting<select id="light"><option>Station lamp</option><option>Snow</option><option>Headlights</option><option>Blackout</option></select></label>
+<label>Rim light<input id="rim" type="range" value="57"></label>
+<label id="timing">Hail timing<input id="tempo" type="range" value="50"></label>
+<label>Zoom<input type="range" id="zoom" min="60" max="280" value="100"></label><label>Art overlay<input id="overlay" type="range" value="0"></label>
+<div id="align" hidden><label>Art scale<input type="range" id="scale" min="50" max="500" value="100"></label><label>Horizontal<input type="range" id="ax" min="-220" max="220" value="0"></label><label>Vertical<input type="range" id="ay" min="-220" max="220" value="0"></label></div>
+<div class="pair"><button id="reset">Reset look</button><button id="save">Save frame ↓</button></div>
+</aside></main>
+<footer>Space &nbsp; Play / pause &nbsp; · &nbsp; ← → &nbsp; Step &nbsp; · &nbsp; 1–4 &nbsp; Narrative &nbsp; · &nbsp; [ ] Cast · , . Movement · Drag to orbit · Shift-drag to pan · Scroll to zoom</footer>
+<script src="../study/vendor/three.min.js"></script><script src="../heights/districts.js"></script><script src="../heights/humanoid.js"></script><script src="portrait.js"></script><script src="model.js"></script><script src="cloth.js"></script><script src="motion.js"></script><script src="station.js"></script><script src="cast.js"></script><script src="fabric.js"></script><script src="vehicle.js"></script><script src="repertory.js"></script><script src="props.js"></script><script src="actions.js"></script><script src="lab.js"></script><script src="blender/assets.js"></script><script src="blender/rig.js"></script><script src="blender/adapter.js"></script><script src="studio.js"></script></body></html>

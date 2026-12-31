@@ -1,0 +1,31 @@
+<!doctype html><html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>27 · Cast sheets</title>
+<style>
+body{max-width:1120px;margin:auto;padding:4vw;background:#101414;color:#eee8d9;font:15px system-ui}
+a{color:#efc78f;text-decoration:none}a:hover{text-decoration:underline}
+nav,footer{display:flex;align-items:center;gap:1em}nav{justify-content:space-between}
+small,nav{font:12px monospace;text-transform:uppercase;letter-spacing:.12em;color:#c4b89e}
+h1,h2{font:normal clamp(30px,4vw,54px) Georgia;margin:.65em 0 .35em}
+h2{font-size:26px;margin:0 auto 0 0}
+p{max-width:640px;color:#afb4a9;line-height:1.5}
+article{padding:22px 0;border-top:1px solid #43473e;margin-top:30px}
+img{width:100%;margin:1em 0;background:#535547}footer{flex-wrap:wrap}
+</style></head><body>
+<nav>27 &nbsp; / &nbsp; Bellhaven · 1966<a href="../index.html">Open studio ↗</a></nav>
+<h1>Cast &amp; performance studies</h1>
+<p>Compare each fitting with its drawing, then open the action at the pictured moment. Press Space to play. Match opens the registered artwork. The last six turnaround sheets expand on the original ensemble drawing.</p>
+<p><a href="portraits.jpg">Compare all 15 portraits ↗</a> · Each pair shows the painting on the left and the model on the right.</p>
+<p><a href="cast-fit.png">Compare full silhouettes ↗</a> · Profile on the left, front on the right. Amber marks the painting alone and cyan marks the model alone. Percentages measure the overlap of the two shapes.</p>
+<main></main>
+<script src="../repertory.js"></script>
+<script src="shots.js"></script>
+<script>
+for(const [id,[key,u,cam=9]] of Object.entries(shots)){
+ const [name,location]=castList[id],title=key==='battery'?'Lift battery':parts[key][0];
+ const target='../index.html?cast='+id+'&take='+key+'&at='+u+'&view='+cam;
+ const card=document.createElement('article');
+ card.innerHTML='<small>'+location+'</small><a href="'+target+'"><img width="1120" style="aspect-ratio:1120/328" loading="lazy" src="'+id+'.jpg" alt="'+name+' turnaround and '+title+'"></a><footer><a href="before/'+id+'.jpg">Before</a><h2>'+name+'</h2><a href="../match/index.html?cast='+id+'">Match</a><a href="../match/index.html?cast='+id+'&amp;head=1">Head</a><a href="../'+(drawings[id]||drawings.background)+'">Concept art ↗</a><a href="'+target+'">'+title+' →</a></footer>';
+ document.querySelector('main').append(card)
+}
+</script></body></html>

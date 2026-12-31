@@ -1,0 +1,56 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>27 · Reference match</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#e8e2d2;background:#101514;font:14px system-ui;--line:#343c38;--gold:#eac589}
+header,nav,label,footer{display:flex;align-items:center;gap:12px}header{padding:16px 4%;border-bottom:1px solid var(--line)}b{font:italic bold 29px Georgia;color:var(--gold)}a{color:var(--gold);text-decoration:none}header a{margin-left:auto}
+main{display:grid;grid-template-columns:1fr 296px;gap:3vw;margin:3vh 4%}aside{display:flex;flex-direction:column;gap:13px}
+small,output,footer{font:12px monospace;letter-spacing:.05em;color:#bbbcae}small{text-transform:uppercase;letter-spacing:.13em}
+select,button{font:inherit;background:#202624;border:1px solid #47504b;color:inherit;border-radius:5px;padding:8px;min-width:0;cursor:pointer}
+select,input{flex:1;min-width:0}input{accent-color:var(--gold)}input[type=checkbox]{flex:none}
+button:hover,button.on{background:var(--gold);color:#181b19}nav>*{flex:auto}nav{gap:5px}
+#frame{position:relative;height:76vh;overflow:hidden;background:#171d1b;touch-action:none;cursor:grab;border:1px solid var(--line)}
+canvas{position:absolute;left:50%;top:50%;height:100%;max-width:none;transform:translate(-50%,-50%)}
+#screen,[hidden]{display:none!important}footer{justify-content:space-between;margin-top:12px;flex-wrap:wrap}
+#score{border-block:1px solid var(--line);padding:14px 0;line-height:1.8}p{margin:0;line-height:1.55;color:#acb4af;font-size:13px}
+#offset label{margin:6px 0}strong{color:#f2c786;font-weight:500}em{color:#71dfe4;font-style:normal}
+@media(max-width:800px){main{grid-template-columns:1fr}#frame{height:52vh}aside{padding-bottom:24px}}
+#analysis{display:grid;gap:8px;padding:12px;background:#1b211f;border:1px solid var(--line);border-radius:6px}
+#regional,#jointScore{line-height:1.65;letter-spacing:0}#jointControls{display:grid;gap:8px}
+#legend i{font-style:normal}#jointControls button{font-size:12px}summary{cursor:pointer;color:var(--gold)}
+@media(min-width:801px){main section{position:sticky;top:14px;align-self:start}}
+</style></head>
+<body><header><b>27</b> Reference match <a id="back" href="../index.html">Performance studio ↗</a></header>
+<main><section><div id="frame"><canvas id="proof" width="640" height="1152"></canvas></div>
+<footer><span id="legend"><em>● Model</em> &nbsp; <strong>● Painting</strong></span><span>Drag to pan · Scroll to zoom</span></footer></section>
+<aside><small id="place"></small>
+<label id="modelRow">Model<select id="model"><option value="original">Original</option><option value="blender">Blender study</option><option value="clay">Clay</option><option value="body">Body study</option></select></label>
+<nav><button id="prev" aria-label="Previous">‹</button><select id="person" aria-label="Character"></select><button id="next" aria-label="Next">›</button></nav>
+<nav id="views"><button>Profile</button><button>Front</button><button>¾</button><button>Back</button></nav>
+<label>Compare<select id="mode"><option>Fade</option><option>Wipe</option><option>Shape difference</option><option>Silhouettes</option><option>Contours</option><option>Before / after</option><option>Pixel difference</option><option>Orbit</option><option>Signed heatmap</option><option>Internal edges</option><option>Tonal difference</option><option>Joint landmarks</option></select></label>
+<label id="slide"><span id="slideTitle">Artwork</span><input type="range" id="fade" value="50"><output id="value"></output></label>
+<label id="turn" hidden>Rotation<input type="range" id="orbit" min="-180" max="180" value="0"></label><label>Zoom<input type="range" id="zoom" min="100" max="500" value="100"></label>
+<label><input type="checkbox" id="points"> Contour landmarks</label>
+<label><input type="checkbox" id="lock" checked> Lock registration</label>
+<div id="offset" hidden><label>Scale<input type="range" id="size" min="80" max="120" step=".1" value="100"></label>
+<label>Across<input type="range" id="dx" min="-80" max="80" value="0"></label>
+<label>Height<input type="range" id="dy" min="-80" max="80" value="0"></label></div>
+<nav><button id="head" aria-pressed="false">Head close-up</button><button id="reset">Reset view</button></nav>
+<output id="score"></output>
+<div id="analysis">
+<label>Region<select id="region"></select></label>
+<p id="boxHelp" hidden>Drag on the figure to draw a box. Shift-drag to pan.</p>
+<output id="regional"></output><output id="jointScore"></output>
+<div id="jointControls" hidden>
+<label>Joint<select id="joint"></select><output id="jointGap"></output></label>
+<p>Click the painting to mark the estimated pivot. Drag to pan. Gold rings mark the painting, cyan dots the rig.</p>
+<nav><button id="clearMark">Clear joint</button><button id="restoreMarks">Reset marks</button></nav><output id="storage"></output></div>
+<details><summary>How to read these scores</summary>
+<p>Regions are horizontal bands, including clothing and props. The heatmap brightens with distance up to 9 px. Edges and brightness compare the shared interior, inset 3 px. Positive bias means a brighter model. A dash means no samples. Joint errors use estimated targets across the whole figure. Only the Waitress front and profile have starter marks. Edits are local to the character and view. All distances use the 512 px figure height.</p></details></div>
+<p id="note"></p><a id="source" target="_blank">Open sheet ↗</a><a id="ensemble" target="_blank">Original group drawing ↗</a>
+</aside></main>
+<canvas id="screen"></canvas><div hidden><input id="bones"><input id="cloth"><input id="cut"><input id="tempo" value="50"><input id="take" value="rest"></div>
+<script src="../../study/vendor/three.min.js"></script><script src="../../heights/districts.js"></script><script src="../../heights/humanoid.js"></script>
+<script src="../portrait.js"></script><script src="../model.js"></script><script src="../cloth.js"></script><script src="../motion.js"></script>
+<script src="../cast.js"></script><script src="../fabric.js"></script><script src="../vehicle.js"></script><script src="../repertory.js"></script>
+<script src="../props.js"></script><script src="../actions.js"></script><script src="../lab.js"></script><script src="../blender/assets.js"></script><script src="../blender/rig.js"></script><script src="../blender/adapter.js"></script><script src="pose.js"></script>
+<script src="plates.js"></script><script src="../blender/proofs.js"></script><script src="light.js"></script><script src="diagnostics.js"></script><script src="viewer.js"></script></body></html>
