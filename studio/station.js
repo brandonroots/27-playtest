@@ -6,20 +6,32 @@ function texture(w,h,paint){
  paint(c.getContext('2d'),w,h);
  const map=new T.CanvasTexture(c);map.colorSpace=T.SRGBColorSpace;return map
 }
-const bloom=texture(128,128,c=>{
- const g=c.createRadialGradient(64,64,0,64,64,64);
- for(const [u,v] of [[0,1],[.17,.7],[.47,.29],[1,0]])g.addColorStop(u,'rgba(255,255,255,'+v+')');
- c.fillStyle=g;c.fillRect(0,0,128,128)
-});
+// Share a linear coverage mask between lamp sprites and ground pools.
+// Avoid decoding low-alpha canvas RGB on mobile. Only material.color
+// supplies the tint. Three reads alphaMap coverage from green.
+const bloom=(()=>{
+ const n=128,bytes=new Uint8Array(n*n*4);
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+  const r=Math.hypot(x+.5-n/2,y+.5-n/2)*2/n;
+  const a=r<.17?1-.3*r/.17:r<.47?.7-.41*(r-.17)/.30:.29*clamp((1-r)/.53);
+  bytes.fill(Math.round(255*a),4*(y*n+x),4*(y*n+x+1))
+ }
+ const mask=new T.DataTexture(bytes,n,n);
+ mask.minFilter=T.LinearMipmapLinearFilter;mask.magFilter=T.LinearFilter;
+ mask.generateMipmaps=true;mask.needsUpdate=true;
+ return mask
+})();
 function glow(parent,x,y,z,w,h,opacity,color=0xffcf86){
- const m=new T.SpriteMaterial({map:bloom,color,transparent:true,opacity,blending:T.AdditiveBlending,depthWrite:false});
+ const m=new T.SpriteMaterial({alphaMap:bloom,color,transparent:true,opacity,blending:T.AdditiveBlending,depthWrite:false});
  const o=new T.Sprite(m);parent.add(o);o.position.set(x,y,z);o.scale.set(w,h,1);return o
 }
 function plane(parent,x,y,z,w,h,map){
  return mesh(parent,new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({map,transparent:true,depthWrite:false}),x,y,z)
 }
 function pool(parent,x,z,w,h,opacity,color=0x000000){
- const o=plane(parent,x,.004,z,w,h,bloom);o.rotation.x=-Math.PI/2;o.material.color.setHex(color);o.material.opacity=opacity;return o
+ const o=plane(parent,x,.004,z,w,h,null);
+ o.rotation.x=-Math.PI/2;o.material.alphaMap=bloom;
+ o.material.color.setHex(color);o.material.opacity=opacity;return o
 }
 const shade=pool(scene,0,0,1.6,.8,.76);
 const contacts=['LeftFoot','RightFoot'].map(name=>({bone:B[name],shadow:pool(scene,0,0,.32,.56,.8)}));
@@ -177,6 +189,10 @@ const finishPass=new T.ShaderMaterial({
  }`
 });
 mesh(finishScene,new T.PlaneGeometry(2,2),finishPass).frustumCulled=false;
+// On touch GPUs present the multisampled scene directly. Reading a
+// resolved default framebuffer back into a second pass is unnecessary
+// at phone pixel densities and can pick up tile artifacts.
+const directDisplay=window.matchMedia('(pointer: coarse)').matches;
 function renderStudy(view,angles){
  if(angles){
   const size=renderer.getSize(new T.Vector2());
@@ -194,6 +210,7 @@ function renderStudy(view,angles){
   });
   renderer.setScissorTest(false);renderer.setViewport(0,0,size.x,size.y)
  }else renderer.render(scene,view);
+ if(directDisplay)return;
  renderer.getDrawingBufferSize(frameSize);
  const source=finishPass.uniforms.frame;
  if(!source.value||source.value.image.width!==frameSize.x||source.value.image.height!==frameSize.y){

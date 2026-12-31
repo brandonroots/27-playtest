@@ -1,6 +1,7 @@
 // The cast patterns are ordinary skinned grids (hem first, anchors last).
 // Keep the original skin as the tailor's moving reference. Only the active
 // actor needs time steps. All distances and prop boxes are in actor metres.
+const jacketEase={guest:.91,reader:.78,watchman:.67,patron:.56,present:.55,child:.58};
 function fitFabric(actor){
  const {root,rig,height,garments}=actor,scale=height/1.82;
 
@@ -66,6 +67,7 @@ function fitFabric(actor){
  function cut({mesh:skin,kind,columns,rows,closed}){
   const sleeve=kind==='sleeve',scarf=kind==='scarf',apron=kind==='apron',cape=kind==='cape';
   const lower=!sleeve&&!scarf;
+  const shortCoat=kind==='coat'&&!!jacketEase[actor.id];
   const lapPanel=kind==='skirt'||kind==='coat';
   const bind=skin.geometry.attributes.position;
   if(bind.count!==columns*rows)throw Error('Unexpected grid for '+skin.name);
@@ -87,6 +89,19 @@ function fitFabric(actor){
   const sx=sleeve?stride(columns,10):1,sy=sleeve?stride(rows-1,10):1;
   const width=columns/sx,count=1+(rows-1)/sy;
   const nodes=[],links=[],warp=[];
+  // Filter displacement relative to the cut, never the cut itself. This
+  // keeps pleats and the coat opening intact when a single vertex catches.
+  function fairRows(amount){
+   for(const a of nodes)a.delta.subVectors(a.p,a.target);
+   for(let i=0;i<nodes.length;i++){
+    const a=nodes[i],j=i%width;
+    if(!a.w||(!closed&&(j===0||j===width-1)))continue;
+    const left=nodes[j?i-1:i+width-1],right=nodes[j===width-1?i-width+1:i+1];
+    d.addVectors(left.delta,right.delta).multiplyScalar(.5).sub(a.delta);
+    const gain=amount*ease(d.length()/scale,.002,.019);
+    a.p.addScaledVector(d.clampLength(0,.016*scale),gain*a.w)
+   }
+  }
   function link(a,b,compliance){
    if(!a.w&&!b.w)return;
    const length=a.rest.distanceTo(b.rest);
@@ -176,7 +191,16 @@ function fitFabric(actor){
      const gap=c.radius*c.radius-offset.lengthSq();
      if(gap<=0)continue;
      const y=offset.dot(up);
-     a.target.addScaledVector(up,Math.sqrt(y*y+gap)-y);
+     // A narrow jacket can graze the spherical cap of the thigh.
+     // Lifting a single pin can pull the entire seam up by 6 cm.
+     // Ease outward at the seat instead, blending back to a lifted
+     // pattern when seated or when the knee is high.
+     const seat=shortCoat&&rig.study?1-ease(lap.dot(up),-.82,-.52):0;
+     if(seat){
+      const push=Math.sqrt(offset.lengthSq()+gap)-offset.length();
+      a.target.addScaledVector(offset.normalize(),seat*push)
+     }
+     a.target.addScaledVector(up,(1-seat)*(Math.sqrt(y*y+gap)-y));
      a.hit=true
     }
    }
@@ -187,7 +211,8 @@ function fitFabric(actor){
     skin.applyBoneTransform(a.index,a.target.copy(a.rest));
     if(lapPanel)guideLap(a,j++%width);
     if(walking&&lapPanel){
-     const free=actor.id==='waitress'?ease(1.056-a.rest.y,.08,.62):.76*ease(1-a.index/(bind.count-1),.17,1);
+     const drop=1-Math.floor(a.index/columns)/(rows-1);
+     const free=actor.id==='waitress'?ease(1.056-a.rest.y,.08,.62):.76*ease(drop,.17,1);
      const twist=wool.yaw-rig.bones.Hips.rotation.y;
      a.target.x+=free*(a.rest.x+wool.x+wool.yaw*a.rest.z-a.target.x);
      a.target.z-=free*twist*a.rest.x
@@ -214,7 +239,7 @@ function fitFabric(actor){
    if(scarf)for(const a of nodes)a.normal.set(0,0,Math.sign(a.rest.z)).transformDirection(hipFrame)
   }
   function integrate(dt,boxes){
-   const damping=Math.exp(-dt*(sleeve?12:walking&&apron?10:7)),dt2=dt*dt,inv=1/dt2;
+   const damping=Math.exp(-dt*(sleeve?14:walking&&apron?10:rig.study?(cape?10:8.5):7)),dt2=dt*dt,inv=1/dt2;
    for(const a of nodes){
     if(!a.w)continue;
     a.hit=false;a.prev.copy(a.p);
@@ -242,6 +267,9 @@ function fitFabric(actor){
      l.lambda+=dl;
      a.p.addScaledVector(d,dl*a.w/length);
      b.p.addScaledVector(d,-dl*b.w/length)
+    }
+    if(rig.study&&(pass===1||pass===3)){
+     fairRows(sleeve?.31:apron?.23:.38)
     }
     // Work downwards from each pin. Let the cloth ride up a knee, but
     // don't feed more yardage into a warp strand when the stance widens.
@@ -531,7 +559,20 @@ function fitFabric(actor){
      bind.setX(i,bind.getX(i)*(1-mix)+mix*p.block[j]);
      bind.setZ(i,bind.getZ(i)*(1-mix)+mix*p.block[j+2]);
      bind.setY(i,y+lift*u*u);
-     if(actor.id==='socialite'){
+     if(p.kind==='coat'&&!!jacketEase[actor.id]){
+      // Short jackets have little spare length to absorb abrupt changes
+      // of diameter. Cut a continuous sweep down from the pinned seat.
+      const gain=jacketEase[actor.id];
+      const top=3*((rows-1)*p.width+i%p.width);
+      const drape=1+(1-u)*(actor.id==='present'?.105:.055);
+      for(const d of [0,2]){
+       const edge=.42*p.stock[top+d]+.58*p.block[top+d];
+       bind.array[j+d]+=gain*(edge*drape-bind.array[j+d])
+       if(d===2&&(actor.id==='guest'||actor.id==='reader')){
+        bind.array[j+d]-=.011*scale*ease(-bind.array[j+d]/scale,.015,.096)
+       }
+      }
+     }else if(actor.id==='socialite'){
       bind.setZ(i,bind.getZ(i)*(1+.18*(1-u))+.009*(1-u));
       bind.setX(i,bind.getX(i)*(.96+.04*u))
      }else if(actor.id==='mother'){

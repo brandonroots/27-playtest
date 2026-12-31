@@ -112,7 +112,7 @@ function makeCoat(){
    c.inv=1/c.axis.lengthSq()
   }
   const rot=new T.Matrix3().setFromMatrix4(relative);
-  const damping=Math.exp(-dt*6);
+  const damping=Math.exp(-dt*(rig.study?7.6:6));
   contacts.fill(0);
   for(let i=width;i<points.length;i++){
    const p=points[i],v=velocity[i];
@@ -132,6 +132,13 @@ function makeCoat(){
    for(let k=width-1;k<edges.length;k++)project(edges[pass%2?edges.length+width-2-k:k],invDt2);
    for(let i=width;i<points.length;i++){
     const p=points[i],j=i%width;
+    // Smooth only the excess curvature of the wool between contacts,
+    // leaving the open edges and the original cross section untouched.
+    if(rig.study&&j>0&&j<width-1&&(pass===2||pass===5)){
+     delta.addVectors(points[i-1],points[i+1]).sub(rest[i-1]).sub(rest[i+1])
+          .multiplyScalar(.5).add(rest[i]).sub(p);
+     p.addScaledVector(delta.clampLength(0,.014),.32)
+    }
     for(const c of capsules)if(collide(p,c))contacts[i]=1;
     if(i<width*5)for(const c of seat)if(collide(p,c))contacts[i]=1;
     if(j===0)p.x=Math.min(.008,p.x);
@@ -228,7 +235,7 @@ function makeSleeve(skin){
  }
  const d=V(),centre=V(),shift=V();
  function integrate(dt,reset=false){
-  const decay=Math.exp(-13*dt);
+  const decay=Math.exp(-(rig.study?15:13)*dt);
   for(const a of nodes){
    skin.applyBoneTransform(a.index,a.target.copy(a.rest));
    if(reset||!a.weight){
