@@ -93,6 +93,7 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
  const atlas=new T.DataTexture(pixels,size*columns,pixels.length/(size*columns*2),T.RGFormat);
  atlas.magFilter=atlas.minFilter=T.LinearFilter;atlas.needsUpdate=true;
  U.curbAtlas={value:atlas};
+ if(town.runway)U.lampSpill={value:new T.Vector4(0,0,1,0)};
  U.junctions={value:junctions.map((n,i)=>new T.Vector4(n.x,n.z,i,surveys[i].radius))};
  const joinIds=[];
  let endsAt=[-1,-1];
@@ -203,6 +204,8 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
   for(let i=0;i<n;i++){
    const s=(i+.5)*span-(r.along||0),side=i%2?1:-1;
    if(s<0||s>=len)continue;
+   // Service wings replace the curb lamps inside these two blocks.
+   if(town.runway&&alley&&town.runway.roads.some(r=>r.alley&&r.b===a.z&&a.x+s*dx>r.a&&a.x+s*dx<r.x))continue;
    const reach=urban?9.82:alley?5.84:7.56,h=alley?5.6:8.92;
    const x=a.x+s*dx-side*dz*reach,z=a.z+s*dz+side*dx*reach,y=ground(z)+riverfront.lift(x,z);
    const u=x+side*dz*2,v=z-side*dx*2;
@@ -315,6 +318,7 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
  varying vec3 riverClip;
  uniform sampler2D curbAtlas;
  uniform vec4 junctions[${junctions.length}];
+ ${town.runway?'uniform vec4 lampSpill;'+alleyCobbles:''}
  varying vec2 nodes;
  uniform sampler2D riverImage;
  uniform float riverWeight;
@@ -382,7 +386,15 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
   float bank=smoothstep(-3.6,-.65,edgeDistance);
   float curb=smoothstep(-.065,.065,edgeDistance+(grit-.5)*.035);
   vec3 col=mix(vec3(.103,.123,.129),vec3(.188,.21,.206),curb);
-  if(st.x>50.)col=vec3(.155,.174,.175)+vec3(.15,.17,.18)*sqrt(pack);
+  if(st.x>50.){
+   col=vec3(.155,.174,.175)+vec3(.15,.17,.18)*sqrt(pack);
+   ${town.runway?`
+   if(p.z> -350.&&p.z< -181.){
+    float trail=abs(p.x+75.)+.41*powder.y;
+    col*=.68+.32*smoothstep(2.6,3.62,trail);
+    col*=1.-.18*exp(-sq((trail-1.02)/.22));
+   }`:''}
+  }
   else{
    col+=vec3(.17,.188,.20)*snow+vec3(.085,.091,.093)*bank*drift*sqrt(pack);
    // Snow fills the joints. Keep reflected light continuous across them.
@@ -535,6 +547,28 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
     col*=1.-.82*exp(-sq(dot(dv,vec2(.8,-.6))/2.5)-sq(dot(dv,vec2(.6,.8))/1.1));
    }
   }
+  ${town.runway?`
+  // Soft overlapping pools, broken up by wet patches and windblown snow.
+  if(lampSpill.w!=0.){
+   vec2 dp=p.xz-lampSpill.xy;
+   vec2 axis=normalize(cameraPosition.xz-lampSpill.xy+vec2(.001));
+   float crossLight=dot(dp,vec2(-axis.y,axis.x))+.14*ripple.y;
+   float reach=dot(dp,axis);
+   float pool=exp(-dot(dp,dp)/sq(lampSpill.z*1.16));
+   float sheen=exp(-sq(crossLight/.85)-sq((reach-2.)/6.4))*wet;
+   vec3 tint=lampSpill.w<0.?vec3(.52,.05,.019):vec3(.35,.275,.175);
+   col+=tint*lights*abs(lampSpill.w)*(pool*(.55+.54*grit)+.36*sheen);
+  }
+  // Break the reflected tube into narrow streaks across wet tire ruts.
+  if(neon[0].w>0.)for(int i=0;i<3;i++){
+   vec2 dp=p.xz-neon[i].xz;
+   vec2 axis=normalize(cameraPosition.xz-neon[i].xz+vec2(.001));
+   float crossLight=dot(dp,vec2(-axis.y,axis.x))+.41*ripple.y+.16*frost.y;
+   float pool=exp(-dot(dp,dp)*.053);
+   float sheen=exp(-sq(crossLight/(.48+.42*grit))-sq((dot(dp,axis)-5.)/8.));
+   col+=vec3(.56,.038,.019)*neon[i].w*(pool*(.16+.25*grit)+sheen*(.08+.72*wet));
+
+  }`:''}
   col+=vec3(.43,.32,.19)*ignition*(1.-.50*driverEye)*lamp*(.67+curb*.58+grit*.09+.14*snow);
   col+=vec3(.14,.027,.008)*ignition*exp(-sq((abs(s)-.69)/.28)-sq((f+3.)/2.))*smoothstep(1.9,2.5,-f);
   if(st.x>80.){
@@ -602,6 +636,13 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
    float far=smoothstep(165.,470.,length(p-cameraPosition));
    gl_FragColor=vec4(mist(p,col,0.)+vec3(.14,.142,.125)*far*silver*(.58+.42*grit),1.);return;
   }
+  #ifdef NEON_ALLEY
+  float frontage=serviceLane(p);
+  if(frontage>0.){
+   vec2 screen=.5+vec2(.5,-.5)*riverClip.xy/riverClip.z;
+   col=mix(col,wetLane(p,screen,col,lamp,f,s),frontage);
+  }
+  #endif
   gl_FragColor=vec4(mist(p,col*(.935+.1*grit)*tireShadow(f,s)*driverShade(p),0.),1.);
  }`)));
  function breakaway(b,w,d,h,side,wall){
@@ -688,7 +729,13 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
   const x=rand()*1680-840,z=-182-rand()*560;
   if(!clear(x,z,34)||Math.abs(x-210)<47||Object.values(places).some(p=>Math.hypot(x-p.x,z-p.z)<32))continue;
   const h=4+rand()*9;
+  // Keep a clear strip across the snowy playing field below Crest.
+  if(Math.abs(x+75)<11&&z> -345&&z< -170){
+   if(i%5===0)rand();
+   continue
+  }
   if(i%5===0)branch(x,ground(z)-.45,z,h*.46,.34,rand()*.34-.17,4);
+  else if(town.runway&&Math.abs(x+75)<42&&z> -375&&z< -170)parkSpruce(T,shape,x,ground(z),z,h,48);
   else shape(x,ground(z)+h*.45,z,h*.45,h,h*.45,0x11191a,0,'fir')
  }
  for(const x of [-315,-248,121,238,305,545]){
@@ -757,7 +804,21 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
   if(x>225&&x<355&&Math.abs(z-220)<11)return;
   if(x>292&&x<313&&Math.abs(z-542)<2)return;
   town.solids.owner=town.solids.add('car',x,z,len,1.99,angle);
-  streetCoach(shape,x,z,angle+(Math.cos(x+z)<0?pi:0),len,variant,paint);
+  const facing=angle+(Math.cos(x+z)<0?pi:0);
+  streetCoach(shape,x,z,facing,len,variant,paint);
+  // The parked cars look into the approaching cab. Keep the two beams on
+  // their actual headlamp centres, out of the lane and behind the bumper.
+  const run=town.runway,t=run?.locate(x,z);
+  if(t!=null){
+   const r=run.roads.find(r=>t>=r.start&&t<=r.end);
+   const u=Math.cos(facing),v=-Math.sin(facing);
+   if(r&&!r.alley&&r.dx*u+r.dz*v<-.95&&t>r.start+12&&t<r.end-12){
+    for(const side of [-1,1]){
+     const p=[x+u*len*.513-v*side*.632,.586,z+v*len*.513+u*side*.632];
+     run.fixtures.push({p,size:1.68,phase:side*.71})
+    }
+   }
+  }
   town.solids.owner=null
  }
  for(const {x,z,angle} of parking)parked(x,z,angle);
@@ -788,6 +849,7 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
  for(const r of roads){
   if(r.name==='Oak Ter'||Math.min(r.a.z,r.b.z)>-270)continue;
   const dx=(r.b.x-r.a.x)/r.len,dz=(r.b.z-r.a.z)/r.len,angle=-Math.atan2(dz,dx);
+  let opposite;
   for(let t=25;t<r.len-24;t+=34)for(const side of [-1,1]){
    const x=r.a.x+dx*t-dz*side*23,z=r.a.z+dz*t+dx*side*23;
    if(!clear(x,z,20)||Math.abs(x-210)<50||Object.values(places).some(p=>Math.hypot(x-p.x,z-p.z)<36))continue;
@@ -806,6 +868,22 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
    bay(1.21,.32,h-2.67,9.41,.136,.72,iron);
    bay(6.99,.22,h-1.89,1.12,2.94,.3,0x452c21);
    bay(6.99,.93,h-.29,3.84,.18,2.97,iron);
+   if(town.runway){
+    const run=town.runway,style=Math.abs(Math.round(x*7+z*3))%7;
+    const hook=(along,out=6.17,drop=0)=>[x+dx*along+dz*side*out,y+h-drop,z+dz*along-dx*side*out];
+    // One neighbour has strung a line to the opposite roof. Both ends
+    // follow the grade of the actual houses, even across the steep bank.
+    if(side<0)opposite={t,corner:hook(9.37)};
+    else if(opposite?.t===t&&x>0&&x<30&&z> -380&&z< -310)
+     run.hang(opposite.corner,hook(9.37),.94,1.04);
+    if(style<5){
+     const center=style%2?1.1:-2.5;
+     run.hang(hook(-9.37),hook(center),.34+.09*style,.58+.06*style,style===1);
+     if(style!==2)run.hang(hook(center),hook(9.37),.67-.071*style,.69,style===1);
+     if(style===3||style===0)run.hang(hook(-9.5),hook(-9.5,-5.92),.72,.78,true)
+    }
+    if(style>=4)run.hang(hook(5.1,7.59,.31),hook(8.86,7.59,.31),.24,.37,style===6)
+   }
    if(on)bay(6.43,.48,h-1.24,.18,.36,.16,lit(48));
    if(on)emit(u,y+h-1.54,v,dz*side,-dx*side,12,2.12,7);
    town.solids.feed=null;
@@ -820,7 +898,13 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
   town.solids.add('wall',x,200,w,16);
   shape(x,h/2,200,w,h,16,brick);
   shape(x,h,200,w,.21,16.2,iron);
-  shape(x,4.35,209.85,w,.63,3.7,iron)
+  shape(x,4.35,209.85,w,.63,3.7,iron);
+  if(town.runway&&x!==240){
+   for(let i=0;i<3;i++){
+    const u=x-w/2+i*w/3;
+    town.runway.hang([u,4.4,211.79],[u+w/3,4.4,211.79],.57,.62,x===220)
+   }
+  }
  }
  // Twin flues and a small water tower rise clear of the west wing.
  shape(221,6.72,195,23,13.44,10,brick);
@@ -874,6 +958,8 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
  }
  shape(23,30.69,205,2.64,2.65,2.64,iron,0,'tank');
  shape(23,32.42,205,3.41,.84,3.41,iron,0,'fir');
+ if(town.runway)buildRunwaySet({T,shape,beam,lamps,ground,lit,branch},town.runway);
+ if(typeof winterSpans==='function')town.spans=winterSpans({beam,shape,lit,dots});
  // Christmas spans along Main. Drooping wires, pin lights and a star at centre.
  const spans=[];
  for(let x=-355;x<400;x+=50){
@@ -1007,6 +1093,14 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
    // Continuous marquee and steel soffit over the portico.
    box(-6.5,-1.85,4.35,57,.63,3.7,iron);
    box(-6.5,-3.7,4.02,57,.055,.072,0x393533);
+   if(town.runway){
+    // Short runs of red glass on the portico above the pickup bay.
+    const hook=u=>[x+u,y+4.39,facade-side*3.84];
+    for(const [a,b] of [[-13,-6],[-6,1],[1,8]]){
+     const feed=town.runway.hang(hook(a),hook(b),.55,.47,false,true);
+     if(feed)feed.portico=true
+    }
+   }
    for(let u=-34;u<22;u+=2)box(u,-1.78,3.98,.105,.12,3.53,iron);
    for(const u of [-31,-21,-13,-6,1,8,15,21]){
     box(u,-.86,1.99,.77,4,1.18,stone);
