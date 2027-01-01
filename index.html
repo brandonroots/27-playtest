@@ -176,7 +176,7 @@ body:not(.controls) #ticket,body:not(.controls) #pauseKey,.editing #ticket,#tick
 </aside>
 <div id="erasure" hidden></div>
 
-<canvas id="view"></canvas><output id="build" data-version="63a9b7b7"></output>
+<canvas id="view"></canvas><output id="build" data-version="8511cb49"></output>
 <div id="dash" hidden>
 <svg aria-hidden="true" viewBox="0 0 1280 192" preserveAspectRatio="none">
  <defs>
@@ -13865,6 +13865,20 @@ function renderMonitor(renderer){
   }
  }
 }
+// Keep all diagnostics relative to the shipping city renderer, except
+// reference, which retains the original geometry and atmosphere.
+function optimizationPlan(count){
+ const tests=[
+  {name:'reference',geometry:'reference'},
+  {name:'city+balanced',air:'balanced'},
+  {name:'city+compact',air:'compact'},
+  ...[90,85,80,72].map(n=>({name:'scale '+n+'%',scale:n/100})),
+  ...['bloom','volume','cast','transparent'].map(off=>({name:'no '+off,off}))
+ ];
+ return Array.from({length:count},(_,index)=>[
+  {name:'city'},...(index%2?tests.slice().reverse():tests),{name:'city repeat'}
+ ].map(test=>({index,geometry:'city',air:'reference',scale:1,...test}))).flat()
+}
 function renderingLab(renderer,air,company,resize,rewind){
  const keys=new Set();
  const monitor=renderMonitor(renderer),screen=renderer.domElement;
@@ -13881,22 +13895,29 @@ function renderingLab(renderer,air,company,resize,rewind){
  button.primary{background:#edc98c;color:#0f1616}strong{color:#edc98c;letter-spacing:.12em}input{accent-color:#edc98c;vertical-align:middle}
  #split{width:min(220px,40vw)} #plate{position:absolute;inset:0;width:100%;height:100%}
  #meter{position:absolute;top:10px;left:12px;background:#0e1515db;padding:7px;white-space:pre-wrap;max-width:92vw}
+ #status{color:#edc98c;margin:5px 0}
+ #auto,#save{min-height:44px}
+ #tools[data-running="auto"] :is(select,#run,#compare,#exit){display:none}
+ button:disabled{opacity:.55}
  #results{white-space:pre;overflow:auto} [hidden]{display:none}
  </style>
  <canvas id="plate" hidden></canvas><div id="meter">Preparing Bellhaven…</div>
  <div id="tools"><section><strong>27 / RENDER LAB</strong>
+ <button id="auto" class="primary">Auto benchmark</button><button id="save" disabled>Save JSON</button>
  <select id="stop" aria-label="Camera stop">${stops.map(s=>'<option>'+s+'</option>').join('')}</select>
  <select id="quality" aria-label="Resolution"><option>Low</option><option>Medium</option><option>High</option></select>
  <select id="variant" aria-label="Rendering test"><option value="city">City + distant detail</option><option value="tiles">City visibility only</option><option value="isolate">Original + toggles</option><option value="balanced">Compact + adaptive</option><option value="compact">Compact buffer</option><option value="march">Adaptive march</option><option value="reference">Reference</option></select>
- <button id="compare" class="primary">Compare</button><button id="run">Run route</button><button id="save" disabled>Save JSON</button><button id="exit">Exit</button></section>
+ <button id="compare">Compare</button><button id="run">Run route</button><button id="exit">Exit</button></section>
+ <div id="status" role="status">Auto tests 7 stops · about 5–8 min · keep this tab visible</div>
  <section id="passes">Test passes <label><input type="checkbox" checked id="cast">Cast</label><label><input type="checkbox" checked id="interiors">Furnishings</label><label><input type="checkbox" checked id="smoke">Stack smoke</label><label><input type="checkbox" checked id="volume">Volume</label><label><input type="checkbox" checked id="transparent">All overlays</label><label><input type="checkbox" checked id="rooms">Glass & vapor</label><label><input type="checkbox" checked id="snow">Snow</label><label><input type="checkbox" checked id="bloom">Bloom & diffusion</label></section>
  <section id="compareBar" hidden>Reference <input id="split" type="range" aria-label="Wipe" value="50"> Test <label><input id="heat" type="checkbox">Difference ×8</label><span id="error"></span></section>
  <div id="results"></div></div>`;
  const $=id=>ui.getElementById(id),plate=$('plate'),ctx=plate.getContext('2d');
  const params=new URLSearchParams(location.search);
  const fmt=n=>Number.isFinite(n)?n.toFixed(1):'—';
- const passes=()=>Object.fromEntries(['cast','interiors','smoke','volume','transparent','rooms','snow','bloom'].map(k=>[k,$(k).checked]));
- const apply=variant=>air.configure({variant,monitor,passes:variant==='reference'?{}:passes()});
+ const current=()=>route?.plan[route.cursor];
+ const passes=()=>Object.fromEntries(['cast','interiors','smoke','volume','transparent','rooms','snow','bloom'].map(k=>[k,route?.auto?current().off!==k:$(k).checked]));
+ const apply=variant=>air.configure({variant:current()?.air??variant,monitor,passes:variant==='reference'?{}:passes()});
  let car,variant,compare=false,frozen=false,shots,route=null,rows=[],reports=[],warm=0,last=0;
  const quality=el('quality');
  $('quality').selectedIndex=quality.selectedIndex;
@@ -13964,27 +13985,59 @@ function renderingLab(renderer,air,company,resize,rewind){
   $('results').textContent=reports.length?'Stop                       Mode          FPS   p95 ms   CPU    GPU    >20 ms\n'+reports.map(r=>
    r.stop.padEnd(27)+r.variant.padEnd(13)+[r.fps,r.p95,r.cpu,r.gpu].map(v=>fmt(v).padStart(7)).join('')+'   '+r.over20+'/'+r.frames).join('\n'):''
  }
- function advance(){
-  for(const input of ui.querySelectorAll('select,input,#compare'))input.disabled=!!route;
-  $('run').textContent=route?'Stop route':'Run route';
-  $('save').disabled=!!route||!reports.length;
-  if(!route){select();return}
-  $('stop').selectedIndex=route.index;
-  jump();variant=route.test?route.mode:'reference';apply(variant);
-  warm=0;route.ready=false;route.start=performance.now()
+ let lock=null;
+ async function stayAwake(run){
+  if(!navigator.wakeLock)return;
+  try{
+   const token=await navigator.wakeLock.request('screen');
+   if(route===run)lock=token;else await token.release()
+  }catch{} // The benchmark also works without a screen wake lock.
  }
- $('run').onclick=()=>{
-  if(route){route=null;advance();return}
-  if($('variant').value==='reference')$('variant').value='city';
-  reports=[];show();route={index:0,test:false,mode:$('variant').value};advance()
- };
+ function advance(){
+  const test=current();
+  $('stop').selectedIndex=test.index;
+  if(route.scale!==test.scale){resize(test.scale);route.scale=test.scale}
+  jump();variant=test.name;apply(variant);
+  warm=0;route.ready=false;route.start=performance.now();
+  $('status').textContent=(route.cursor+1)+' / '+route.plan.length+' · '+$('stop').value+' · '+variant
+ }
+ function finish(reason){
+  const run=route;
+  route=null;
+  lock?.release().catch(()=>{});lock=null;
+  for(const input of ui.querySelectorAll('select,input,#compare,#exit'))input.disabled=false;
+  $('run').disabled=$('auto').disabled=false;
+  $('run').textContent='Run route';$('auto').textContent='Auto benchmark';
+  $('save').disabled=!reports.length;
+  $('status').textContent=reason+' · '+reports.length+' / '+run.plan.length+(reports.length?' · Save JSON':'');
+  $('tools').removeAttribute('data-running');
+  $('passes').hidden=false;
+  resize();select();show()
+ }
+ function start(auto){
+  if(route){finish('Stopped');return}
+  if(!car)return;
+  if(!auto&&$('variant').value==='reference')$('variant').value='city';
+  const plan=auto?optimizationPlan(stops.length):stops.flatMap((_,index)=>
+   ['reference',$('variant').value].map(name=>({index,name,geometry:['tiles','city'].includes(name)?name:'reference',air:['balanced','compact','march'].includes(name)?name:'reference',scale:1})));
+  reports=[];show();route={auto,plan,cursor:0,begin:performance.now()};
+  for(const input of ui.querySelectorAll('select,input,#compare,#exit,#save'))input.disabled=true;
+  $(auto?'run':'auto').disabled=true;
+  $(auto?'auto':'run').textContent=auto?'Stop benchmark':'Stop route';
+  if(auto)$('tools').setAttribute('data-running','auto');
+  $('passes').hidden=auto;
+  if(auto)stayAwake(route);
+  advance()
+ }
+ $('auto').onclick=()=>start(true);
+ $('run').onclick=()=>start(false);
  $('save').onclick=()=>{
   const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob([JSON.stringify(reports,null,2)],{type:'application/json'}));
   a.download='bellhaven-render.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
  };
  function reset(){
-  if(route){route=null;advance();$('meter').textContent='Run interrupted'}
+  if(route){finish('Interrupted');return}
   select()
  }
  addEventListener('resize',reset);
@@ -14015,24 +14068,27 @@ function renderingLab(renderer,air,company,resize,rewind){
    last=now;
    const s=frameSummary(rows),size=air.dimensions().join('×');
    const cast=company?.entries.filter(e=>e.live)||[];
-   $('meter').textContent=(route?(route.index+1)+'/7 · '+rows.length+'/120 · ':'')+variant+' · '+screen.width+'×'+screen.height+' · air '+size+
+   $('meter').textContent=(route?(current().index+1)+'/7 · '+rows.length+'/120 · ':'')+variant+' · '+screen.width+'×'+screen.height+' · air '+size+
     '\n'+fmt(s.fps)+' fps · p95 '+fmt(s.p95)+' ms · CPU '+fmt(s.cpu)+' · cast '+fmt(s.characters)+' · '+cast.filter(e=>e.player).length+'/'+cast.length+' baked'+
     '\n'+(s.calls??0)+' scene draws · '+Math.round((s.triangles||0)/1000)+'k tris · '+fmt(s.visibility)+' ms cull\n'+(s.culled??0)+' culled · '+(s.occluded??0)+' hidden · '+(s.lod??0)+' LOD\n'+(monitor.available?'GPU '+fmt(s.gpu)+' ms · volume '+fmt(s.volume):'GPU timing unavailable')
   }
   if(route&&rows.length===120){
-   reports.push({stop:$('stop').value,variant,build:el('build').dataset.version,
+   const test=current();
+   reports.push({suite:route.auto?'auto':'paired',order:route.cursor+1,total:route.plan.length,
+    elapsedMs:Math.round(now-route.begin),scale:test.scale,geometry:test.geometry,lighting:test.air,
+    viewport:[innerWidth,innerHeight],devicePixelRatio,
+    fullscreen:!!(document.fullscreenElement||document.webkitFullscreenElement),
+    standalone:!!navigator.standalone,
+    stop:$('stop').value,variant,build:el('build').dataset.version,
     loadTimeout:route.timeout,baked:company?.entries.filter(e=>e.live&&e.player).map(e=>e.id),
     mesh:mobileCast?'mobile':'full',quality:quality.value,canvas:[screen.width,screen.height],
     air:air.dimensions(),passes:variant==='reference'?{}:passes(),...frameSummary(rows)});
-   show();
-   if(route.test)route.index++;
-   route.test=!route.test;
-   if(route.index===stops.length)route=null;
-   advance()
+   if(++route.cursor===route.plan.length)finish('Complete');
+   else advance()
   }
  }
  select();
- return {frame,monitor,draw(draw){if(compare)pair(draw);else draw(variant==='reference'?{}:passes(),variant)}}
+ return {frame,monitor,get reports(){return reports},draw(draw){if(compare)pair(draw);else draw(variant==='reference'?{}:passes(),current()?.geometry??variant)}}
 }
 
 </script>
@@ -14055,10 +14111,11 @@ function cityCamera({T,visibility,smoke,glazing,steam,cast,figureBatches,company
  company?.configure({mobile,profile:profileCast,baked:castParams.get('cast')!=='live'});
  if(mobile)el('quality').selectedIndex=1;
  stats.textContent=stats.dataset.version;
- function resize(){
+ function resize(factor=1){
+  if(typeof factor!=='number')factor=1; // Window resize event
   quality=el('quality').selectedIndex;
   company?.configure({quality});
-  const scale=Math.min([.7,1,1.4][quality]*devicePixelRatio,[1024,1600,2400][quality]/Math.max(innerWidth,innerHeight));
+  const scale=factor*Math.min([.7,1,1.4][quality]*devicePixelRatio,[1024,1600,2400][quality]/Math.max(innerWidth,innerHeight));
   const w=Math.round(innerWidth*scale),h=Math.round(innerHeight*scale);
   view.aspect=w/h;view.updateProjectionMatrix();
   U.flakeScale.value=mobile?Math.min(.48,.26*scale):1;
