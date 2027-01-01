@@ -218,6 +218,25 @@ function makeVehicle(stage,actor,key){
   const side=s>0?'Left':'Right',q=Q(pitch,0,twist);
   const shoulder=root.worldToLocal(B[side+'UpperArm'].getWorldPosition(V()));
   const pos=shoulder.add(V(s*.083,-.546,.09).multiplyScalar(k)).lerp(root.worldToLocal(goal.clone()),weight);
+  if(rig.study&&boarding&&weight<1){
+   // Lead with the elbow on the way to the latch. The grip socket
+   // follows an arc outside the coat until the fingers meet the door.
+   const [width,,pad]=handRoom[id];
+   const reach=Math.sin(Math.PI*weight);
+   const edge=(width+pad+40)*.001*k;
+   pos.x+=s*(Math.max(0,edge-s*pos.x)*(1-ease(weight,.55,1))+.055*k*reach);
+   pos.y+=.14*k*reach;
+   pos.z+=.065*k*reach
+  }
+  if(boarding&&rig.study&&s>0){
+   // On a broad coat the latch hand can cross the midline. Let
+   // the knuckles lead along the front of the coat, not through it.
+   const [width,depth,pad,centre]=handRoom[id];
+   const near=1-ease(pos.y-rig.rest.Hips.y,.19*k,.34*k);
+   const across=1-ease(Math.abs(pos.x)/k,width*.00076,(width+pad)*.001);
+   const front=(depth+pad+centre+55)*.001*k;
+   pos.z+=near*across*Math.max(0,front-pos.z)
+  }
   const rotation=Q(-.16).slerp(q,weight);
   pos.sub(V(0,-.066*k,.018*k).applyQuaternion(rotation));
   rig.solve(side+'UpperArm',side+'LowerArm',side+'Hand',pos,V(s*.63,-.91,-.48),rotation);
@@ -301,7 +320,7 @@ function makeVehicle(stage,actor,key){
    const w=s>0?e(3.73,4.86):e(2.98,4.08);
    const ground=V(1.286+.299*u,.082*k,start-.412*u+.4*e(1.47,1.985)).lerp(V(1.16,.082*k,seatedZ-.125*s),v);
    const target=V(.435+s*.122,.244+.082*k+(1-k)*.35,seatedZ+(rig.study?.502:rear?.342:.609)*k);
-   const fitted=boarding&&rig.study&&(id==='patron'||id==='matron');
+   const fitted=boarding&&rig.study&&(id==='patron'||id==='matron'||id==='reader');
    if(fitted)target.z+=.136*k;
    if(boarding){
     ground.lerp(target,w);
@@ -320,6 +339,15 @@ function makeVehicle(stage,actor,key){
     const dx=ankle.x-rig.rest[(s>0?'Left':'Right')+'UpperLeg'].x;
     const align=e(3.8,4.2);
     pole=V(.025*s+align*(.050*s+.65*dx),.04,1)
+   }
+   if(fitted&&id==='reader'){
+    // His long shins crossed on the first pivot. Let each foot
+    // follow its hip around the sill before it slides under the seat.
+    const local=root.worldToLocal(ground.clone()),spread=ease(sit,0,.85);
+    local.x=s*Math.max(.084+.032*spread,s*local.x);
+    local.z+=.04*spread+.06*duck;
+    pole=V(s*.15,.04,1);
+    root.localToWorld(ground.copy(local))
    }
    foot(s,boarding?ground:target,0,pole)
   }
@@ -341,16 +369,25 @@ function makeVehicle(stage,actor,key){
    const outer=door.localToWorld(V(.071,.749,.15-(rear?1.055:1.205)));
    const inner=door.localToWorld(V(-.203,.765,-.488));
    const grab=pulse(.09,.681,1.23,1.7);
-   const lap=s=>root.localToWorld(V(.154*s,1.045*k,.27*k));
-   hand(1,lap(1).lerp(outer,grab).lerp(inner,pull),Math.max(grab,pull,sit),-.56);
+   const lap=s=>{
+    if(!rig.study)return root.localToWorld(V(.154*s,1.045*k,.27*k));
+    // The footwell raises the knees. Follow them during the turn,
+    // then slide both palms over the wool as the sitter settles.
+    const lift=({child:.099,patron:.141,matron:.069,driver:.142,watchman:.052,reader:.042,guest:0,traveler:.096,present:.138,socialite:.095}[id]??.046);
+    const carried=s<0&&caseCarry;
+    const y=carried?.281+.061*duck:.291+lift+.083*duck;
+    const z=carried?.387+.139*duck:.369+.103*duck+(id==='patron'?.071:0);
+    return root.localToWorld(V(.148*s,rig.rest.Hips.y/k+y,z).multiplyScalar(k))
+   };
+   hand(1,lap(1).lerp(outer,grab).lerp(inner,pull),Math.max(grab,pull,sit),rig.study?(id==='driver'?-1.99+.76*Math.max(grab,pull):-1.67+.94*Math.max(grab,pull)):-.56);
    const carry=caseCarry?e(2.15,3.69):sit;
-   hand(-1,lap(-1).add(V(0,caseCarry?.25:0,.03)),carry,caseCarry&&rig.study?-.08:-1.09);
+   hand(-1,lap(-1).add(V(0,caseCarry?(rig.study?.139-.145*duck:.25):0,.03)),carry,rig.study?(caseCarry?-.30:id==='driver'?-1.92:-1.65):-1.09);
    if(coffees){
     // The free hand takes both cups while the other works the latch.
     const occupied=Math.max(pulse(0,.22,1.7,2.09),pulse(4.34,4.65,5.97,6.4));
-    const near=root.localToWorld(V(-.104*k,1.167*k,.325*k));
+    const near=root.localToWorld(rig.study?V(-.147*k,(1.425+.088*duck)*k,(.398+.12*duck)*k):V(-.104*k,1.167*k,.325*k));
     hand(-1,near,1);
-    const far=root.localToWorld(V(.135*k,1.167*k,.338*k));
+    const far=root.localToWorld(rig.study?V(.149*k,(1.425+.088*duck)*k,(.398+.12*duck)*k):V(.135*k,1.167*k,.338*k));
     const shared=near.clone().addScaledVector(V(1,0,0).applyQuaternion(root.quaternion),.101);
     hand(1,far.lerp(shared,occupied).lerp(outer,grab).lerp(inner,pull),1,-.88);
     const base=B.RightGrip.getWorldPosition(V());

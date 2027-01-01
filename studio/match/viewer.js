@@ -29,6 +29,11 @@ function load(){
  const base=model==='original'?plates[id][j]:atelierPlates[id][j];
  const v=plate=model==='body'?{...base,...base.body}:base;
  const original=names.indexOf(id)<9;
+ $('layers').replaceChildren();
+ for(const [name,{area,outside}] of Object.entries(v.coverage||{})){
+  const row=$('layers').insertRow();
+  for(const value of [name,area,outside])row.insertCell().textContent=value.toLocaleString('en-US')
+ }
  $('place').textContent=castList[id][1];
  $('note').textContent=(original?'Original concept':'New turnaround from ensemble')+' · '+v.angle+'° orthographic. '+(model==='body'?'Body study compared with the clothed painting. Props included.':id==='physicist'?'Hand-traced mask. The raised reel study has a shorter skirt.':'Estimated mask includes visible props. Scores measure shape, including pose differences.');
  $('ensemble').hidden=original;$('ensemble').href='../'+drawings.background;
@@ -164,6 +169,7 @@ function draw(){
  const drawLayer=c=>ctx.drawImage(c,0,0);
  const model=()=>ctx.drawImage(shaded,...lens.userData.crop);
  const paused=mode===7||dx!==0||dy!==0||scale!==1;
+ $('coverage').hidden=paused||!v.coverage;
  $('tracing').hidden=mode!==12;
  const subject=artTraces[person.value]?person.value:'guest',link=$('guestLink');
  link.hidden=mode===12&&subject===person.value&&j<2;

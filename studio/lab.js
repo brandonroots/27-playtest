@@ -90,11 +90,16 @@ function updateLab(time,board){
   if(board&&carriage[lab.id])standAtEase(actors[0],true);
   bag.visible=lab.id==='traveler'&&['lift','carry','rest','wait','hail'].includes(key);
   for(const a of actors){
+   if(!board&&!lab.car)clearCuffs(a,key,t/duration());
    a.root.updateMatrixWorld(true);
    if(!reset&&dt<1e-6)continue;
    const step=reset?1/90:dt/n;
    if(a.id==='engineer'&&typeof followHair==='function')followHair(a,step,reset||board,i===0);
-   if(a.fabric)a.fabric.step(step,reset,track.colliders||[],gait);
+   if(a.fabric){
+    const u=t/duration();
+    const opening=key==='reach'?ease(u,.02,.16)*(1-ease(u,.85,.99)):0;
+    a.fabric.step(step,reset,track.colliders||[],gait,opening)
+   }
    else{
     if(lab.seated)a.seated.step(step,reset,track.colliders||[]);
     else if(reset)garment.reset();else garment.integrate(step,1);
@@ -148,7 +153,7 @@ function studyShot(time,cam,orbit,model='original'){
  if(stride)floorMarks.forEach((mark,i)=>{
   mark.visible=true;mark.position.z=(i-5-time/duration())*stride
  });
- const footwear=cam===10,flat=board||cam===2||cam>=6&&cam<=8||footwear;
+ const footwear=cam===10,hand=cam===11||cam===12,flat=hand||board||cam===2||cam>=6&&cam<=8||footwear;
  // In the close-up let the individual contact shadows carry the weight.
  for(const member of lab.actors)member.shadow.material.opacity=footwear?.32:.85;
  platform.visible=!flat&&!car&&!track.interior;
@@ -174,12 +179,22 @@ function studyShot(time,cam,orbit,model='original'){
     focus.y+=.04*k
    }
   }
+  if(hand){
+   // The socket follows the palm even when the prop changes hands.
+   // Keep the lens level during wrist rolls.
+   a.rig.bones[cam===11?'LeftGrip':'RightGrip'].getWorldPosition(focus);
+   r=k*Math.max(.204,.177/aspect);
+   lighting.fill.value*=1.31
+  }
   const w=r*aspect;
-  const height=footwear?.45:1,crop=board?.59:aspect*height;
-  profileBackdrop.repeat.set(crop,height);profileBackdrop.offset.set((1-crop)/2,footwear?.12:0);
+  const height=footwear||hand?.45:1,crop=board?.59:aspect*height;
+  profileBackdrop.repeat.set(crop,height);profileBackdrop.offset.set((1-crop)/2,footwear?.12:hand?.27:0);
   Object.assign(elevation,{left:-w,right:w,top:r,bottom:-r});
-  const angle=orbit+({2:Math.PI/2,7:Math.PI,8:.72,10:.78}[cam]||0);
-  elevation.position.set(8*Math.sin(angle),footwear?1.6:0,8*Math.cos(angle)).add(focus);
+  const side=cam===11?1:-1;
+  // Start outside the near sleeve, or above the shared handhold.
+  const shared=key==='together'&&side===(id==='mother'?1:-1);
+  const angle=orbit+(hand?(shared?0:side*1.38):({2:Math.PI/2,7:Math.PI,8:.72,10:.78}[cam]||0));
+  elevation.position.set(8*Math.sin(angle),footwear?1.6:hand?1.34:0,8*Math.cos(angle)).add(focus);
   elevation.lookAt(focus);frameCamera(elevation);elevation.updateProjectionMatrix();
   if(board){
    // Match the single warm pool on the left of the concept sheets.

@@ -17,6 +17,7 @@ const featureEdges=(()=>{
     // Tag the return separately so the inner hem is also a visible edge.
     const inner=o.userData.skirtStart;
     const skirt=inner?names.push('Inset skirt')-1:0;
+    const cuff=o.userData.cuffEnd,band=cuff?names.push('Shirt cuff')-1:0;
     const p=new Float32Array(3*n);
     for(let i=0;i<n;i++){
      o.getVertexPosition(i,v).applyMatrix4(o.matrixWorld);
@@ -26,7 +27,8 @@ const featureEdges=(()=>{
     }
     for(let i=0;i<(index?index.count:n);i+=3){
      const a=index?3*index.getX(i):3*i,b=index?3*index.getX(i+1):a+3,d=index?3*index.getX(i+2):a+6;
-     const part=inner&&Math.max(a,b,d)<3*inner?skirt:id;
+     const last=Math.max(a,b,d);
+     const part=inner&&last<3*inner?skirt:cuff&&last<3*cuff?band:id;
      const x=p[a],y=p[a+1],u=p[b]-x,v=p[b+1]-y,r=p[d]-x,t=p[d+1]-y,det=u*t-v*r;
      if(Math.abs(det)<1e-8)continue;
      const x0=Math.max(0,Math.ceil(x+Math.min(0,u,r))),x1=Math.min(W-1,x+Math.max(0,u,r));
@@ -87,9 +89,9 @@ const featureEdges=(()=>{
    case 'Spectacles':return has(/Wire frames|Spectacle arm|Glasses bridge/);
    case 'Belt':return has(/Waistband|Buckle|Apron ties|Knot|Sash/);
    case 'Skirt':return has(/skirt/)&&(!a||has(/^Leg$| • leg$/));
-   case 'Calves':case 'Trousers':return !a&&/^(Leg|Left • leg|Right • leg)$/.test(b);
+   case 'Calves':case 'Trousers':return !a&&/^(Leg|Trousers|Left • leg|Right • leg)$/.test(b);
    case 'Shoes':return !a&&/^(Shoe|Heel|Court shoe|Stacked heel|Trousers and oxfords)$/.test(b);
-   case 'Trouser break':return has(/^Leg$/)&&(!a||has(/^(Shoe|Heel)$/));
+   case 'Trouser break':return has(/^(Leg|Trousers)$/)&&(!a||has(/^(Shoe|Heel)$/));
    case 'Pocket':return has(/Pocket square/);
    default:return false
   }

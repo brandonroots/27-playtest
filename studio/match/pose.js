@@ -36,7 +36,7 @@ function fittingPose(id,j,model='original'){
    for(const side of ['Left','Right'])b[side+'UpperArm'].rotation.z+=(side==='Left'?-1:1)*.042
   }
   if(j===0&&['child','engineer','reader','guest','driver','nurse'].includes(id)){
-   const step={child:.061,engineer:.042,reader:.034,guest:.022,driver:.036,nurse:model==='original'?.055:.045}[id];
+   const step={child:.061,engineer:.042,reader:model==='original'?.034:0,guest:.022,driver:.036,nurse:model==='original'?.055:.045}[id];
    b.LeftUpperLeg.rotation.x-=step;
    b.LeftLowerLeg.rotation.x+=step*1.85;b.LeftFoot.rotation.x-=step*.85;
    b.RightUpperLeg.rotation.x+=step;b.RightLowerLeg.rotation.x-=step*1.85;b.RightFoot.rotation.x+=step*.85
@@ -97,7 +97,12 @@ function fittingPose(id,j,model='original'){
     const ankle=b[side+'Foot'];
     ankle.parent.updateWorldMatrix(true,false);
     ankle.quaternion.copy(ankle.parent.getWorldQuaternion(new T.Quaternion())).invert()
-    if(j===1)ankle.rotateY(s>0?.14:-.068);
+    if(j===1){
+     ankle.rotateY(s>0?.14:-.068);
+     b[side+'LowerArm'].rotation.z-=.016*s;
+     b[side+'Hand'].rotation.z-=.075*s;
+     b[side+'Hand'].rotation.y+=.28*s
+    }
    }
   }
   a.root.updateMatrixWorld(true);
@@ -168,12 +173,17 @@ function fittingPose(id,j,model='original'){
   if(model!=='original'&&id==='reader'){
    if(j===0){
     // Relax the forward hand over the trouser crease.
-    b.LeftHand.rotation.x+=.148;
-    b.LeftLowerArm.rotation.x-=.017
+    b.LeftHand.rotation.x+=.033;
+    // The sleeve hangs under the shoulder, with the forearm resting
+    // just ahead of the outseam in the profile drawing.
+    for(const side of ['Left','Right']){
+     b[side+'UpperArm'].rotation.x+=.033;
+     b[side+'LowerArm'].rotation.x+=.054
+    }
    }
    for(const s of [-1,1]){
     const side=s>0?'Left':'Right';
-    b[side+'LowerArm'].rotation.z+=s*(s>0?.018:.038);
+    b[side+'LowerArm'].rotation.z+=s*(s>0?.014:.029);
     b[side+'Hand'].rotation.z-=.041*s;
     b[side+'LowerArm'].rotation.x-=.039
    }
@@ -232,13 +242,70 @@ function fittingPose(id,j,model='original'){
     }
    }
   }
+  if(model!=='original'&&j<2){
+   // Relax the extended palms against the trouser or skirt line.
+   // Leave the prop-bearing wrist to the grip solver below.
+   for(const s of [-1,1]){
+    const side=s>0?'Left':'Right';
+    const hand=b[side+'Hand'];
+    if(j===1){
+     const roll={traveler:-.075,guest:-.12,reader:-.095,patron:-.15,
+      watchman:-.15,driver:-.105,socialite:-.075,child:.075,mother:-.075};
+     hand.rotation.z+=s*(roll[id]||0);
+     if(id==='watchman'||id==='socialite')hand.rotation.y-=s*.28;
+     if(id==='watchman')b[side+'LowerArm'].rotation.z+=s*.014;
+     if(id==='mother')hand.rotation.y+=s*.14;
+     if(id==='reader'){
+      hand.rotation.y+=s*.42;
+      b[side+'UpperLeg'].rotation.z-=s*.004;
+      b[side+'LowerLeg'].rotation.z+=s*.004
+     }
+     if(id==='matron'){
+      b[side+'LowerArm'].rotation.z+=s*.016;
+      hand.rotation.y-=s*.245;
+      hand.rotation.x-=.15;
+      b[side+'LowerArm'].rotation.x+=.18
+     }
+     if(id==='socialite'){
+      hand.rotation.z+=s*.075;
+      hand.rotation.y-=s*.28
+     }
+     if(id==='traveler'){
+      b[side+'UpperLeg'].rotation.z-=s*.009;
+      b[side+'LowerLeg'].rotation.z+=s*.009
+     }
+    }else if(id==='socialite'||id==='guest'){
+     hand.rotation.x+=.228;
+     if(id!=='socialite')b[side+'LowerArm'].rotation.x-=.018
+    }else if(id==='mother'||id==='watchman'){
+     hand.rotation.x-=.114;hand.rotation.y+=s*.30;
+     if(id==='mother')b[side+'LowerArm'].rotation.x-=.018
+    }
+   }
+  }
+  if(model!=='original'&&id==='driver'&&j<2){
+   // Tuck the chin into the scarf without rolling the entire trunk.
+   if(j===0){
+    b.Spine.rotation.x+=.004;
+    b.Head.rotation.x+=.046;
+    b.Neck.rotation.x-=.044
+   }
+   for(const s of [-1,1]){
+    const side=s>0?'Left':'Right';
+    if(j===1){
+     b[side+'Hand'].rotation.z+=s*.028;
+     b[side+'Hand'].rotation.y+=s*.28;
+     b[side+'Foot'].rotateY(s*.105)
+    }
+   }
+  }
   const grip=s=>socket(a,s).divideScalar(k);
   const reach=(s,x,y,z)=>hold(a,s,V(x,y,z).multiplyScalar(k));
   if(id==='engineer'){
    const {cups}=makeProps(stand,'coffees');
    if(model!=='original'&&j<2){
     // Balance the two paper cups on a tray, palm underneath.
-    const tray=V(-.044,1.234,.224);
+    const tray=V(-.044,1.239,.224);
     const palm=new T.Quaternion().setFromEuler(new T.Euler(-1.695,1.16,0,"YXZ"));
     palm.multiply(new T.Quaternion().setFromAxisAngle(V(0,1,0),-1.51));
     hold(a,-1,V(-.075,1.186,.252).multiplyScalar(k),1,palm,V(-.39,-1,-.202));
@@ -264,14 +331,23 @@ function fittingPose(id,j,model='original'){
      parcel.position.set(.0622,1.293,.2922);
      parcel.rotation.set(-.302,.0661,.1002);
      supportParcel(a,parcel,k,{
-      stagger:.0163,depth:.011,spread:1.275,elbow:.690,pole:.085,turn:.305,
-      tilt:-.113,bias:.058,cup:.1745
+      width:.322,stagger:.0163,depth:.011,spread:1.275,elbow:.690,pole:.085,turn:.305,
+      tilt:-.113,bias:.058,cup:.197
      })
+    }else if(j===3){
+     // The ribbon clears the far shoulder on the rear plate.
+     parcel.position.set(-.085,1.283,.374);
+     parcel.rotation.set(-.19,-.058,.009);
+     supportParcel(a,parcel,k,{stagger:-.016,depth:.009,spread:.49,elbow:.05})
+    }else if(j===2){
+     parcel.position.set(.046,1.274,.356);
+     parcel.rotation.set(-.19,-.31,-.004);
+     supportParcel(a,parcel,k,{height:-.143,spread:.93,depth:.0028})
     }else{
      parcel.position.set(.0229,1.248,.3354);
      parcel.rotation.set(-.208,-.3004,.0694);
      supportParcel(a,parcel,k,{
-      height:-.1351,stagger:-.0288,depth:.0028,spread:.626,elbow:.0296,pole:-.364,turn:.299,
+      width:.3266,height:-.1351,stagger:-.0288,depth:.0028,spread:.855,elbow:.0296,pole:-.364,turn:.299,
       tilt:-.032,bias:.11,cup:.143,offset:.009
      })
     }
@@ -352,12 +428,12 @@ function fittingPose(id,j,model='original'){
    const pot=group(stand);
    pot.position.copy(grip(j===0?1:-1));
    // Socket to centre of the bail, including the wrist roll.
-   pot.position.add(j===0?V(.008,0,0):V(-.013,-.019,.003));
+   pot.position.add(j===0?V(.009,-.008,-.002):V(-.013,-.019,.003));
    pot.rotation.z=-.016;
    pot.scale.set(.972,1.012,1.012);
    const enamel=new T.MeshBasicMaterial({color:0x302e26});
    const rim=new T.MeshBasicMaterial({color:0x544b38});
-   const bowl=[0,-.189,.036,-.189,.067,-.178,.080,-.158,.082,-.119,.078,-.105,.073,-.092,.059,-.073,.056,-.064,.052,-.057,0,-.057];
+   const bowl=[0,-.202,.036,-.202,.067,-.188,.080,-.162,.082,-.119,.078,-.105,.073,-.092,.059,-.073,.056,-.064,.052,-.057,0,-.057];
    const profile=[];
    for(let k=0;k<bowl.length;k+=2)profile.push(new T.Vector2(bowl[k],bowl[k+1]));
    mesh(pot,new T.LatheGeometry(profile.slice(0,5),36),enamel);
@@ -388,8 +464,15 @@ function fittingPose(id,j,model='original'){
    if(j===0)b.RightUpperArm.rotation.x+=model==='original'?.13:.065;
    const obj=makeProps(stand,'reel').item;
    if(j===2){
-    b.Head.rotation.x=.35;obj.position.set(0,1.382,.344);obj.rotation.x=.59;
-    for(const s of [-1,1])reach(s,.15*s,1.309,.328)
+    if(model==='original'){
+     b.Head.rotation.x=.35;obj.position.set(0,1.382,.344);obj.rotation.x=.59;
+     for(const s of [-1,1])reach(s,.15*s,1.309,.328)
+    }else{
+     b.Head.rotation.x=.25;
+     b.Spine.rotation.x-=.10;
+     obj.position.set(.01,1.377,.372);obj.rotation.x=.57;
+     for(const s of [-1,1])hold(a,s,V(.151*s,1.308,.350).multiplyScalar(k),1,-1.15,V(s*.27,-1,-.77))
+    }
    }else{
     if(model!=='original'){
      obj.scale.setScalar(.69);obj.position.set(.158,1.18,.053);obj.rotation.y=1.28;
@@ -404,7 +487,8 @@ function fittingPose(id,j,model='original'){
    const o=group(stand);o.position.copy(grip(-1));o.rotation.x=-.73;
    if(model!=='original'){
     o.position.x+=.004;o.rotation.z=-.04;
-    o.position.y-=.008;o.scale.setScalar(.85);
+    if(j===1){o.rotation.x=-.32;o.rotation.z=-.045}
+    o.position.y-=.012;o.scale.setScalar(.94);
     if(j===0){
      b.LeftLowerArm.rotation.x+=.09;
      o.position.copy(grip(1)).add(V(.015,-.021,0))

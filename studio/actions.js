@@ -24,6 +24,53 @@ function standAtEase(a,board){
   b[arm+'Hand'].rotation.y+=s*.21
  }
 }
+// A relaxed wrist swings in an arc around the cut of the garment. Use
+// the pelvis as the reference so a turn or a cab translation cannot
+// change the clearance. Dimensions are half width, depth, knuckle ease
+// and forward offset in millimetres on the standard pattern.
+const handRoom={
+ traveler:[221,219,57,6],engineer:[232,240,66,0],waitress:[218,187,49,9],
+ present:[304,246,55,49],mother:[297,283,56,-20],child:[240,280,81,9],
+ nurse:[231,243,76,-15],driver:[280,268,72,0],physicist:[215,175,51,0],
+ watchman:[253,177,57,15],reader:[179,149,49,4],patron:[264,289,63,26],
+ matron:[220,190,57,0],guest:[184,155,48,10],socialite:[176,183,65,5]
+};
+function clearCuffs(a,key,u){
+ const {id,rig}=a;
+ if(!rig.study||key==='rest')return;
+ const b=rig.bones,k=a.height/1820,[width,depth,pad,centre]=handRoom[id];
+ const hip=b.Hips;
+ hip.updateWorldMatrix(true,false);
+ const inv=hip.matrixWorld.clone().invert();
+ for(const sign of [-1,1]){
+  const side=sign>0?'Left':'Right';
+  const arm=b[side+'UpperArm'],grip=b[side+'Grip'];
+  // Respect the hand that carries a prop, two-handed grips and the
+  // shared handhold. A free arm still clears the fabric on those takes.
+  if(['coffees','offer','parcel','adjust','read','reel'].includes(key)||
+     (key==='together'&&sign===(id==='mother'?1:-1))||
+     (key==='passCup'&&(id==='engineer'||sign<0&&u>=.45))||
+     (sign>0&&['bag','lift','story','carry','toast','sip','wipe'].includes(key))||
+     (sign<0&&['pour','serve','search'].includes(key)))continue;
+  const p=grip.getWorldPosition(V()).applyMatrix4(inv).divideScalar(k);
+  const low=1-ease(p.y,-24,102);
+  if(!low||p.x*sign<0)continue;
+  const sideZ=(p.z-centre)/(depth+pad+(id==='nurse'&&key==='reach'&&sign>0?112:0));
+  const room=id==='nurse'&&key==='reach'&&sign>0?47:0;
+  const radius=(width+pad+room)*Math.sqrt(Math.max(0,1-sideZ*sideZ));
+  const gap=radius-p.x*sign;
+  if(gap<=-12)continue;
+  // Ease into contact over the last centimetre. Rotate the chain as
+  // a unit to keep the wrist, forearm and sleeve on the same axis.
+  const release=key==='passCup'&&sign<0?1-ease(u,.32,.45):1;
+  const push=low*release*(gap<12?(gap+12)**2/48:gap);
+  const shoulder=arm.getWorldPosition(V()).applyMatrix4(inv).divideScalar(k);
+  const from=p.sub(shoulder),to=from.clone();to.x+=sign*push;
+  const q=arm.parent.getWorldQuaternion(new T.Quaternion()).invert().multiply(hip.getWorldQuaternion(new T.Quaternion()));
+  arm.quaternion.premultiply(new T.Quaternion().setFromUnitVectors(from.normalize().applyQuaternion(q),to.normalize().applyQuaternion(q)))
+ }
+}
+
 // Distance per full cycle, in actor metres. The floor and feet must agree.
 // Stride, half-track and weight shift in pattern metres, hip rotation,
 // heel and toe pivots in mm, and relative arm swing.
@@ -161,14 +208,14 @@ function hold(a,s,target,amount=1,pitch=-.98,pole=V(.62*s,-.92,-.54)){
 // Cup the front corners, with the two hand sockets turning with
 // the package. Its shallower depth keeps the paper clear of the chest.
 function supportParcel(a,parcel,k,{
- height=-.155,stagger=0,depth=.026, // hand sockets relative to the parcel
+ height=-.155,stagger=0,depth=.026,width=.323, // hand sockets relative to the parcel
  spread=.85,elbow=0,pole=-.5,turn=0, // elbow poles in the actor frame
- tilt=0,bias=0,cup=.12,offset=0 // wrist pitch and inward turn
+ tilt=0,bias=0,cup=.245,offset=0 // wrist pitch and inward turn
 }={}){
  for(const s of [-1,1]){
   const wrist=new T.Euler(-1.46+tilt+s*bias,-s*(cup+s*offset),0,'YXZ');
   const q=parcel.quaternion.clone().multiply(new T.Quaternion().setFromEuler(wrist));
-  const point=V(s*.324,height+s*stagger,depth).applyQuaternion(parcel.quaternion).add(parcel.position);
+  const point=V(s*width,height+s*stagger,depth).applyQuaternion(parcel.quaternion).add(parcel.position);
   hold(a,s,point.multiplyScalar(k),1,q,V(spread*s+elbow,-1,pole+s*turn))
  }
 }
@@ -201,9 +248,15 @@ function sitDown(a,f){
  for(const s of [-1,1]){
   foot(a,s,V(s*.09,.082,-.034+.08*f).multiplyScalar(k));
   // Turn the palm onto the thigh, clearing the gathered skirt or wool.
-  const y=.665+(a.id==='traveler'?.013:a.id==='child'?.018:0);
+  const y=.683+({traveler:.014,child:.026,present:.027,driver:.02,patron:.038,
+   engineer:.014,waitress:.019,socialite:.012,guest:-.02,reader:-.015}[a.id]||0);
   const palm=new T.Quaternion().setFromEuler(new T.Euler(-1.53,-s*.19,s*1.28,'ZYX'));
-  if(a.rig.study)hold(a,s,V(s*.126,y,-.014).multiplyScalar(k),f,palm);
+  if(a.rig.study){
+   // Clear the hip before turning in to rest on the thigh.
+   const lift=Math.sin(Math.PI*f);
+   const out=(handRoom[a.id][0]*.001+.034)*lift;
+   hold(a,s,V(s*(.126+out),y+.352*lift,(a.id==='present'?.046:a.id==='patron'?.058:.012)+.28*lift).multiplyScalar(k),ease(f,0,.61),palm)
+  }
   else hold(a,s,V(s*.126,.632,-.014).multiplyScalar(k),f)
  }
 }
@@ -300,7 +353,8 @@ function makeAction(stage,actors,key){
    reach(1,.29+(key==='signal'?.25*Math.sin(2*r)*f:0),key==='point'?1.81:key==='signal'?1.52+.12*Math.sin(3*r):1.32,.43,f,-1.58)
   }
   if(key==='bag'){
-   b.LeftUpperArm.rotation.z+=.16;
+   if(a.rig.study&&a.id==='nurse')b.LeftLowerArm.rotation.x-=.64;
+   b.LeftUpperArm.rotation.z+=a.rig.study&&a.id==='nurse'?.298:.16;
    b.LeftUpperArm.rotation.x*=.48;
    move(props.bag,socket(a,1));
    if(a.rig.study)props.bag.position.add(V(-.017,-.018,0));
@@ -347,7 +401,7 @@ function makeAction(stage,actors,key){
    // Keep the knuckles parallel to the handle as the spout tips.
    const q=pot.quaternion.clone().multiply(new T.Quaternion().setFromEuler(new T.Euler(-1.5,0,0)));
    if(!a.rig.study)hold(a,-1,V(-.145,.025,0).applyQuaternion(pot.quaternion).add(pot.position).multiplyScalar(k));
-   else hold(a,-1,V(-.204,.011,-.014).applyQuaternion(pot.quaternion).add(pot.position).multiplyScalar(k),1,q);
+   else hold(a,-1,V(-.210,.011,-.014).applyQuaternion(pot.quaternion).add(pot.position).multiplyScalar(k),1,q);
    if(key==='pour'){
     const start=lip.add(pot.position);
     props.stream.position.copy(start);props.stream.scale.y=Math.max(0,start.y-1.052);
@@ -423,7 +477,7 @@ function family(pair,key,u,f){
  const mom=pair.find(a=>a.id==='mother'),kid=pair.find(a=>a.id==='child'),walk=key==='together';
  for(const [a,s] of [[mom,1],[kid,-1]]){
   retarget(a,walk?'walk':'wait',walk?u*(s>0?2:3)%1:u);
-  a.root.position.set(-s*.299,0,s<0?.078:0);
+  a.root.position.set(-s*(a.rig.study?.324:.299),0,s<0?.078:0);
   a.root.rotation.y=walk?0:s*1.24;
   const b=a.rig.bones;
   b.Head.rotation.y+=s*(walk?.32:.1)*f;
@@ -468,7 +522,11 @@ function exchange(pair,props,u){
   const left=offset(giver,1),right=offset(giver,-1),catcher=offset(receiver,-1);
   hold(giver,1,V(.145,1.164,.284));
   hold(giver,-1,giver.root.worldToLocal(send.sub(right)));
-  hold(receiver,-1,receiver.root.worldToLocal(receive.sub(catcher)),take);
+  const arrival=receiver.root.worldToLocal(receive.sub(catcher));
+  // Bring the empty glove around the belly before closing on the cup.
+  arrival.x-=.14*Math.sin(Math.PI*take);
+  arrival.z+=.12*Math.sin(Math.PI*take)+.064*draw;
+  hold(receiver,-1,arrival,take);
   props.cups[1].position.copy(socket(giver,1)).add(left);
   props.cups[-1].position.copy(socket(giver,-1)).add(right)
    .lerp(socket(receiver,-1).add(catcher),ease(u,.47,.56));

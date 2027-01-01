@@ -40,7 +40,7 @@ function dressAtelier(a,mode,seated=false){
  fitStudyRig(a,mode!=='original');
  if(!a.wardrobe){
   const original=a.root.children.filter(o=>o.isSkinnedMesh&&o.visible);
-  const cloth=a.id==='traveler'?[garment.panel,...a.root.children.filter(o=>o.name.endsWith('sleeve wool')),a.seated.panels[0].mesh]:a.fabric.panels.map(p=>p.mesh);
+  const cloth=a.id==='traveler'?[garment.panel,...a.root.children.filter(o=>o.name.endsWith('sleeve wool')),a.seated.panels[0].mesh]:a.fabric.panels.filter(p=>a.id!=='reader'||p.kind!=='coat').map(p=>p.mesh);
   const studyCloth=a.fabric?.waist?[...cloth,a.fabric.waist]:cloth;
   a.wardrobe={original,cloth,studyCloth}
  }
@@ -89,7 +89,7 @@ function poseDigits(a,key,u,board){
    g.computeBoundingBox();
    const {min,max}=g.boundingBox,side=Math.sign(max.x+min.x);
    if(m.name==='Thumb'){
-    w.thumbs.push({m,p,side,rest:p.array.slice(),base:max.y,length:max.y-min.y,last:0});
+    w.thumbs.push({m,p,side,rest:p.array.slice(),base:max.y,length:max.y-min.y,last:20});
     continue
    }
    const span=max.y-min.y;
@@ -111,8 +111,8 @@ function poseDigits(a,key,u,board){
  const grip=side=>{
   if(key==='rest'&&lab?.fittingGrip?.side===side)return lab.fittingGrip.curl;
   if(board||key==='rest')return 0;
-  if(key==='parcel'||key==='adjust')return a.id==='present'?.1:-.27;
-  if(key==='coffees'||key==='offer'||(key==='sip'&&side>0))return .62;
+  if(key==='parcel'||key==='adjust')return .38;
+  if(key==='coffees'||key==='offer'||(key==='sip'&&side>0))return 1;
   if(key==='steer'||key==='ignition'||key==='glovebox')return 1.15;
   if(key==='battery'||key==='batteryInstall')return side>0?1.27*(ease(u,.08,.25)-ease(u,.81,.99)):0;
   if((key==='enter'||key==='exit')&&a.id==='engineer')return .59;
@@ -121,18 +121,19 @@ function poseDigits(a,key,u,board){
    if(side<0)return .75*ease(u,.36,.49)
   }
   if(key==='reel'||key==='read')return 1.05;
-  if(key==='sit')return -.28*reach;
+  if(key==='sip')return -.24;
+  if(key==='sit')return -.24*reach;
   if(side<0){
-   if(key==='pour'||key==='serve')return 1.34;
-   if(key==='search')return .85;
+   if(key==='pour'||key==='serve')return 1.94;
+   if(key==='search')return 1.48;
    if((key==='enter'||key==='exit')&&lab?.track.caseCarry)return 1.75
   }else{
    if(key==='bag'||key==='carry'||key==='lift'||key==='story'){
     const t=key==='bag'?0:u*takes[key];
     const amount=key==='lift'?ease(t,1.66,1.95)-ease(t,5.02,5.32):key==='story'?ease(t,12.05,12.38):1;
-    return (key==='bag'?1.12:1.85)*amount
+    return (key==='bag'?2.74:2.56)*amount
    }
-   if(key==='toast')return 1.38;
+   if(key==='toast')return a.id==='guest'?2.77:1.72;
    if(key==='reach'||key==='signal')return -.24*reach
   }
   return 0
@@ -141,16 +142,23 @@ function poseDigits(a,key,u,board){
  for(const d of w.thumbs){
   const {m,p,side,rest,base,length}=d;
   const amount=grip(side);
-  if(!m.visible||d.last===amount)continue;
-  d.last=amount;
+  if(!m.visible)continue;
   // Oppose the fingers from the other side of the handle. Keep the
   // thumb saddle fixed inside the moving palm.
-  const wide=['coffees','offer','passCup','sip','search'].includes(key);
+  const wide=key==='coffees'||key==='offer'||key==='passCup'||key==='sip'&&side>0||key==='search'&&side<0;
   const turn=Math.min(1,Math.abs(amount)/.7);
+  // The thumb rests on the near wall of a mug, across a stem or
+  // under a handle. Its opposition is independent of finger flexion.
+  const opposition=wide?(key==='search'?.18:key==='sip'?-.06:.39):1;
+  const loose=board||key==='rest'?0:1-turn;
+  if(d.last===amount&&d.opposition===opposition&&d.loose===loose&&d.wide===wide)continue;
+  Object.assign(d,{last:amount,opposition,loose,wide});
   for(let i=0;i<p.count;i++){
-   const t=ease((base-rest[3*i+1])/length,.14,1)*k*turn;
-   p.setXYZ(i,rest[3*i]-side*t*(wide?.042:amount<0?-.014:.016),
-    rest[3*i+1]+t*(wide?.025:amount<0?.009:-.013),rest[3*i+2]-t*(wide?.015:.022))
+   const pad=ease((base-rest[3*i+1])/length,.14,1)*k;
+   const t=pad*turn*opposition;
+   const tuck=pad*pad*loose;
+   p.setXYZ(i,rest[3*i]-side*(.006*tuck)-side*t*(wide?.042:amount<0?-.014:.016),
+    rest[3*i+1]+t*(wide?.025:amount<0?.009:-.013),rest[3*i+2]-.011*tuck-t*(wide?.015:.022))
   }
   p.needsUpdate=true;m.geometry.computeVertexNormals()
  }
@@ -158,8 +166,21 @@ function poseDigits(a,key,u,board){
   const {m,p,rest,side,rank,span,pivots}=d;
   if(!m.visible)continue;
   let curl=grip(side);
-  if(key==='walk'||key==='brisk')curl=.055*side*Math.sin(2*Math.PI*u-.12*rank);
-  if(side>0&&(key==='point'||key==='tape'))curl=(rank===3?-.32:.36)*reach;
+  // Let the little and ring fingers close first in an unloaded hand.
+  // A brief lag at toe-off keeps the fingers from swinging as one fan.
+  const relaxed=[.62,.45,.32,.16][rank];
+  if(!board&&key!=='rest'){
+   const blend=Math.min(1,Math.abs(curl)/(curl<0?.24:1));
+   const load=curl;
+   curl+=relaxed*(1-blend);
+   if(key==='coffees'||key==='offer'||key==='passCup')
+    curl=relaxed+([1.14,.94,1.22,1.53][rank]-relaxed)*Math.min(1,load/.69);
+   if(key==='sip'&&side>0)curl=[.95,1.11,1.27,1.36][rank];
+   if((key==='pour'||key==='serve')&&side<0)curl=[1.76,1.68,1.93,2.08][rank];
+   if(key==='parcel'||key==='adjust')curl=.38;
+  }
+  if(key==='walk'||key==='brisk')curl=relaxed+.084*side*Math.sin(2*Math.PI*u-.16*rank);
+  if(side>0&&(key==='point'||key==='tape'))curl=relaxed+(rank===3?-.48:1.12)*reach;
   const angle=board?0:curl*(1.07-.045*rank);
   if(d.last===angle)continue;
   d.last=angle;

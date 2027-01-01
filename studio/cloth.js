@@ -215,6 +215,97 @@ function makeCoat(){
  return {points,edges,width,integrate,reset,render,panel,velocity,refit}
 }
 const garment=makeCoat();
+// Skinning shortens the inside of a bent tube until consecutive rings
+// overtake one another. Resolve the crease on the full-resolution cloth,
+// after transferring XPBD offsets. Move along the elbow bisector only,
+// preserving the cross section, wrist attachment and outer elbow.
+function sleeveCrease(skeleton,bind,pos,columns,rows,scale){
+ const side=bind.getX(0)>0?'Left':'Right',b=skeleton.bones;
+ const joint=b[side+'LowerArm'],upper=b[side+'UpperArm'],wrist=b[side+'Hand'];
+ const along=V(),forearm=V(),normal=V(),p=V();
+ const depth=new Float32Array(rows);
+ const rest=skeleton.rest[side+'LowerArm'];
+ // Solve each meridian as an ordered sequence with minimum spacing.
+ // Pool adjacent violations so the compression is shared on both sides.
+ const ends=new Int32Array(rows),mean=new Float32Array(rows);
+ function order(start,end,axis,spacing,mix,crease=0){
+  // With a tightly folded elbow the inner edge of one column can
+  // also pass its neighbour. Bring the innermost rings towards a
+  // shared plane before ordering each column along the grain.
+  if(crease)for(let i=start;i<=end;i++){
+   const amount=crease*ease(i,start,start+3)*(1-ease(i,end-3,end));
+   if(!amount)continue;
+   let centre=0;
+   for(let j=0;j<columns;j++)centre+=p.fromBufferAttribute(pos,i*columns+j).dot(axis)/columns;
+   for(let j=0;j<columns;j++){
+    const v=i*columns+j;
+    p.fromBufferAttribute(pos,v);
+    p.addScaledVector(axis,amount*(centre-p.dot(axis)));
+    pos.setXYZ(v,p.x,p.y,p.z)
+   }
+  }
+  for(let j=0;j<columns;j++){
+   let n=0;
+   for(let i=start;i<=end;i++){
+    const v=i*columns+j;
+    depth[i]=p.fromBufferAttribute(pos,v).dot(axis)-spacing*i;
+    let x=depth[i],count=1;
+    while(n&&mean[n-1]>x){
+     const len=ends[n-1]-(n>1?ends[n-2]:start-1);
+     x=(x*count+mean[--n]*len)/(count+len);count+=len
+    }
+    mean[n]=x;ends[n++]=i
+   }
+   if(n===end-start+1)continue;
+   for(let i=start,k=0;i<=end;i++){
+    const v=i*columns+j;
+    const shift=mean[k]-depth[i];
+    if(ends[k]===i)k++;
+    p.fromBufferAttribute(pos,v).addScaledVector(axis,mix*shift);
+    pos.setXYZ(v,p.x,p.y,p.z)
+   }
+  }
+ }
+ return ()=>{
+  // Bone positions expressed in the actor's local space, even in the cab.
+  along.copy(joint.position).normalize().applyQuaternion(upper.quaternion);
+  forearm.copy(wrist.position).normalize().applyQuaternion(joint.quaternion).applyQuaternion(upper.quaternion);
+  const bend=1-along.dot(forearm);
+  const twist=1-joint.quaternion.w**2;
+  if(bend<.12&&twist<.36&&rows!==37)return;
+  normal.addVectors(along,forearm).negate().normalize();
+  for(let bone=upper.parent;bone&&bone!==b.Root.parent;bone=bone.parent)normal.applyQuaternion(bone.quaternion);
+  if(bend>.12||twist>.36){
+   let lo=1,hi=rows-2;
+   while(lo<hi&&bind.getY(lo*columns)<rest.y-.20*scale)lo++;
+   while(hi>lo&&bind.getY(hi*columns)>rest.y+.19*scale)hi--;
+   const elbow=Math.max(ease(bend,.88,1.42),ease(twist,.36,.67));
+   if(rows===37)order(lo,hi,normal,.003,ease(bend,.22,.52),elbow);
+   else{
+    order(lo,hi,normal,scale*.009,ease(bend,.12,.21));
+    order(0,rows-1,normal,scale*.009,elbow,elbow)
+   }
+  }
+  if(rows!==37&&bend>1.51){
+   // Keep the gathered shoulder cap ordered when the elbow folds
+   // nearly double and the wrist comes up alongside the chest.
+   along.negate();
+   for(let bone=upper.parent;bone&&bone!==b.Root.parent;bone=bone.parent)along.applyQuaternion(bone.quaternion);
+   order(rows-5,rows-1,along,.004*scale,ease(bend,1.51,1.69))
+  }
+  if(rows===37){
+   // A raised shoulder can also roll the Traveler's inset cap back
+   // through the upper sleeve. Finish the cap along the upper arm.
+   const lift=ease(1-upper.quaternion.w**2,.10,.48);
+   if(lift){
+    along.negate();
+    for(let bone=upper.parent;bone&&bone!==b.Root.parent;bone=bone.parent)along.applyQuaternion(bone.quaternion);
+    order(22,36,along,.005,ease(lift,0,.36),lift)
+   }
+  }
+ }
+}
+
 // The sleeve is cut as 37 rings of 36 vertices, followed by the glove.
 // Keep the glove skinned. Solve a coarser tube around the animated arm,
 // then transfer only its displacement to the original tailored surface.
@@ -294,6 +385,7 @@ function makeSleeve(skin){
   }
   for(const a of nodes)a.v.subVectors(a.p,a.before).multiplyScalar(reset?0:1/dt).clampLength(0,2.5)
  }
+ const finishBend=sleeveCrease(rig,bind,pos,36,37,1);
  const offsets=nodes.map(()=>V());
  function render(){
   for(let i=0;i<nodes.length;i++)offsets[i].subVectors(nodes[i].p,nodes[i].target);
@@ -305,17 +397,24 @@ function makeSleeve(skin){
    if(y)d.addScaledVector(offsets[a+n],(1-x)*y).addScaledVector(offsets[b+n],x*y);
    pos.setXYZ(i,d.x,d.y,d.z)
   }
+  if(rig.study)finishBend();
   pos.needsUpdate=true;g.computeVertexNormals()
  }
+ // A wool cuff rides the forearm. The glove below it can turn
+ // independently, including when the wrist rolls palm-down to sit.
+ const weights=source.attributes.skinWeight;
+ const stock=weights.array.slice(0,count*4);
  const original=g.attributes.patternPosition.array.slice();
  function refit(active){
   const pattern=g.attributes.patternPosition;
+  weights.array.set(stock);
   for(let i=0;i<count;i++){
    const [x,y,z]=original.subarray(3*i,3*i+3);
    const lift=active?.009*ease(y,1.16,1.44):0;
    const back=active?.010*ease(y,.92,1.30):0;
    bind.setXYZ(i,x,y+lift,z-back);
-   pattern.setXYZ(i,x,y+lift,z-back)
+   pattern.setXYZ(i,x,y+lift,z-back);
+   if(active&&y<1.01)weights.setXYZW(i,0,1,0,0)
   }
   pattern.needsUpdate=true;
   for(const a of nodes)a.rest.fromBufferAttribute(bind,a.index);
@@ -329,18 +428,25 @@ function pose(t,neutral,seated){
  const key=$('take').value,signature=[key,neutral,seated,$('tempo').value].join('/');
  let elapsed=lastPose?.signature===signature?t-lastPose.t:Infinity;
  if(elapsed<0&&key!=='story'&&elapsed+takes[key]<.18)elapsed+=takes[key];
+ function sample(at){
+  sampleBody(at,neutral,seated);
+  if(!neutral&&rig.study){
+   clearCuffs(fit('traveler'),key);
+   root.updateMatrixWorld(true)
+  }
+ }
  if(elapsed<0||elapsed>.18){
-  sampleBody(t,neutral,seated);garment.reset();
+  sample(t);garment.reset();
   for(const s of sleeves)s.integrate(1/90,true)
  }else if(elapsed>1e-6){
   const steps=Math.ceil(elapsed*90-1e-7),dt=elapsed/steps;
   for(let step=steps-1;step>=0;step--){
    const at=t-dt*step;
-   sampleBody(at<0?at+takes[key]:at,neutral,seated);
+   sample(at<0?at+takes[key]:at);
    garment.integrate(dt,1);
    for(const s of sleeves)s.integrate(dt)
   }
- }else sampleBody(t,neutral,seated);
+ }else sample(t);
  for(const s of sleeves)s.render();
  if(rig.study&&typeof poseDigits==='function')poseDigits(fit('traveler'),key,t/takes[key],neutral);
  garment.render();lastPose={signature,t}

@@ -11,6 +11,9 @@ button:hover,button.on{background:var(--gold);color:#181b19}nav>*{flex:auto}nav{
 #frame{position:relative;height:76vh;overflow:hidden;background:#171d1b;touch-action:none;cursor:grab;border:1px solid var(--line)}
 canvas{position:absolute;left:50%;top:50%;height:100%;max-width:none;transform:translate(-50%,-50%)}
 #screen,[hidden]{display:none!important}footer{justify-content:space-between;margin-top:12px;flex-wrap:wrap}
+#coverage table{font:12px monospace;width:100%;margin:10px 0;border-collapse:collapse}
+#coverage :is(th,td){text-align:right;padding:5px 0;border-bottom:1px solid var(--line)}
+#coverage :is(th,td):first-child{text-align:left}
 #score{border-block:1px solid var(--line);padding:14px 0;line-height:1.8}p{margin:0;line-height:1.55;color:#acb4af;font-size:13px}
 #offset label{margin:6px 0}strong{color:#f2c786;font-weight:500}em{color:#71dfe4;font-style:normal}
 @media(max-width:800px){main{grid-template-columns:1fr}#frame{height:52vh}aside{padding-bottom:24px}}
@@ -56,6 +59,10 @@ canvas{position:absolute;left:50%;top:50%;height:100%;max-width:none;transform:t
 <label>Height<input type="range" id="dy" min="-80" max="80" value="0"></label></div>
 <nav><button id="head" aria-pressed="false">Head close-up</button><button id="reset">Reset view</button></nav>
 <output id="score"></output>
+<details id="coverage" hidden><summary>Silhouette by layer</summary>
+<table><thead><tr><th>Layer</th><th>Area · px</th><th>Outside · px</th></tr></thead><tbody id="layers"></tbody></table>
+<p>Each layer is projected separately. Outside counts pixels beyond the painted outline. Areas can overlap. Figure includes hair and hands. Wardrobe includes shoes. Only the combined outline has an overlap score.</p>
+</details>
 <div id="analysis">
 <label>Region<select id="region"></select></label>
 <p id="boxHelp" hidden>Drag on the figure to draw a box. Shift-drag to pan.</p>

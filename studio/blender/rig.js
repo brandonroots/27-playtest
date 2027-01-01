@@ -1,7 +1,10 @@
 // Use the same bind landmarks for the Blender export and live studio.
 // Coordinates below are in the 1.82 m pattern, before individual scaling.
 // Pelvis and knee lift (mm), relative torso width and depth, arm girth.
-// Keep hand sockets, head registration and the painted ground line fixed.
+// Raise the wrist and its prop socket together. Split the change across
+// both arm segments, retaining the hand's local grip and forearm twist.
+const wristRise={waitress:24,socialite:28,nurse:19,physicist:21,mother:23,
+ matron:29,reader:20,watchman:9,driver:11,engineer:8,patron:7,guest:8,present:9};
 const studyCuts={
  engineer:[102,32,1.09,1.02,1.03], present:[83,22,1.29,1.32,1.13],
  mother:[123,40,.99,1.04,.91], child:[29,9,1.01,1.03,.99],
@@ -23,6 +26,10 @@ function fitStudyRig(a,active){
   p.Spine.y+=(cut?rise*.66:female?.12:.07)*k;
   p.Chest.y+=(cut?rise*.22:female?.037:.021)*k;
   for(const side of ['Left','Right']){
+   const shorten=(wristRise[id]||0)*.001*k;
+   p[side+'LowerArm'].y+=.4*shorten;
+   p[side+'Hand'].y+=shorten;
+   p[side+'Grip'].y+=shorten;
    p[side+'UpperLeg'].y+=rise*k;
    p[side+'LowerLeg'].y+=(cut?cut[1]/1000:female?.046:.026)*k;
    if(!cut&&!female){

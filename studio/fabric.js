@@ -28,10 +28,12 @@ function fitFabric(actor){
  const legs=[],capsules=[];
  const lap=V(),guide=V(),up=V(),axis=V();
  const arms=[];
+ let reachOpen=0;
  if(garments.some(g=>g.kind==='cape')){
   for(const side of ['Left','Right']){
    const chain=['UpperArm','LowerArm','Hand'].map(part=>rig.bones[side+part]);
    for(let j=0;j<2;j++)arms.push({start:chain[j],end:chain[j+1],a:V(),axis:V(),radius:(j?.079:.09)*scale})
+   arms.push({start:chain[2],end:rig.bones[side+'Grip'],a:V(),axis:V(),radius:.082*scale,glove:true})
   }
  }
  let seated=0,walking=false,apronTurn=0,kneeFold=0;
@@ -145,6 +147,19 @@ function fitFabric(actor){
    }
    if(r+2<count)link(a,nodes[i+2*width],.000105*fabric.bend)
   }
+  // A turned hem resists scalloping across the grain. Let vertical
+  // pleats close more easily along a skirt than on a short wool jacket.
+  // Cache the moving compliance separately to preserve the still fitting.
+  if(lapPanel||apron){
+   for(const l of links){
+    const row=Math.floor(l.a.index/columns);
+    const sameRow=row===Math.floor(l.b.index/columns);
+    if(l.compliance<.00005)continue; // preserve warp, weft and shear
+    const hem=1-ease(row,0,3);
+    const stiffness=shortCoat?.83:apron?1.18:slim?1.11:.94;
+    l.moving=l.compliance*(sameRow?stiffness*(1-.46*hem):shortCoat?.79:.89)
+   }
+  }
   // A seated thigh lifts the waist seam and turns a vertical pattern
   // through a right angle. Guide the cloth around that bend before the
   // moving knee can swap sides with the front of a closed skirt.
@@ -202,13 +217,13 @@ function fitFabric(actor){
     const spread=across*(extension*(.012+.01*slack)+.009*sideFold);
     a.lap.set(x+sideShift+spread,dy-hang*frontWeight*(1-slack)+.005*pleat,
       dz).multiplyScalar(scale).applyMatrix4(hipFrame);
-    if((actor.id==='guest'||actor.id==='patron')&&cushion?.chair){
+    if(shortCoat&&cushion?.chair){
      // Let the short jacket turn down onto the thighs beyond the waist
      // seam. The extra clearance at the pinned row tapers to the trouser
      // contact surface instead of holding the whole panel above the lap.
      const drape=ease(face,.14,.83)*ease(fall,0,.146);
-     a.lap.addScaledVector(up,(actor.id==='patron'?-.018:-.065)*scale*drape);
-     a.lap.addScaledVector(outward,(actor.id==='patron'?-.006:-.028)*scale*drape);
+     a.lap.addScaledVector(up,(actor.id==='guest'?-.065:-.038)*scale*drape);
+     a.lap.addScaledVector(outward,(actor.id==='guest'?-.028:-.013)*scale*drape);
     }
     a.hold=.68;
     if(cushion&&face<.22){
@@ -273,18 +288,18 @@ function fitFabric(actor){
   const indices=trailing&&stock.skinIndex.clone(),weights=trailing&&stock.skinWeight.clone();
   const yarn=trailing&&geometry.attributes.dye.array.slice();
   const fringe=trailing&&new T.BufferAttribute(geometry.index.array.filter((_,i)=>
-    i>=12*(width-1)||Math.floor(i/6)%2===0),1);
+    i>=6*(width-1)||Math.floor(i/6)%2===0),1);
   function fitScarf(active){
    if(!trailing)return;
    const {skinIndex,skinWeight}=stock;
-   // Split the last two rows into seven short fringes. They remain
+   // Split the last row into seven short fringes. They remain
    // part of the same simulated panel, including in the baked walk.
    const dye=geometry.attributes.dye;
    dye.array.set(yarn);
    if(active){
     geometry.setIndex(fringe);
     for(let i=0;i<dye.count;i++){
-     const shade=.91+.14*Math.cos(12*Math.PI*(i%width)/(width-1));
+     const shade=.70+.115*Math.cos(12*Math.PI*(i%width)/(width-1));
      for(let j=0;j<3;j++)dye.array[i*3+j]*=shade
     }
    }else geometry.setIndex(skin.geometry.index);
@@ -327,6 +342,15 @@ function fitFabric(actor){
      const turn=ease(Math.abs(rig.bones.Spine.rotation.x)+Math.abs(rig.bones.Hips.rotation.y),.025,.12);
      a.target.addScaledVector(lateral,scale*fall*side*(.026*turn+.109*gather));
      a.target.addScaledVector(outward,-scale*fall*(.017+.067*turn+.136*gather));
+     // Swing the open facing around the reaching shoulder before the
+     // glove comes forward. A two-sided capsule alone can trap the
+     // hand between adjacent triangles as it returns below the elbow.
+     if(reachOpen&&side>0){
+      const arc=.85*reachOpen*ease(1.52-a.rest.y/scale,.035,.54)*ease(a.rest.z/scale,-.14,.13);
+      const x=a.target.dot(lateral),z=a.target.dot(outward);
+      a.target.addScaledVector(lateral,scale*.075*Math.sin(arc*3.4)+x*(Math.cos(arc)-1)+z*Math.sin(arc));
+      a.target.addScaledVector(outward,z*(Math.cos(arc)-1)-x*Math.sin(arc))
+     }
      // Unfold the front corners before the knees sweep through.
      // They stay outside the skirt as it turns onto the seat.
      const open=ease(gather,.008,.35)*hem*corner;
@@ -511,6 +535,8 @@ function fitFabric(actor){
    // rotates under the free scarf. Keep its attachment row pinned.
    const scarfGap=scarf&&rig.study&&actor.id==='child'
     ?(.003+.009*ease(Math.abs(rig.bones.Chest.rotation.y),.14,.25))*scale:0;
+   // A seated lap needs the softer bend at the cushion edge.
+   const tailored=rig.study&&walking&&!seated;
    const damping=Math.exp(-dt*fabric.drag),contact=Math.pow(1-fabric.loss,90*dt),dt2=dt*dt,inv=1/dt2;
    for(const a of nodes){
     if(!a.w)continue;
@@ -534,7 +560,7 @@ function fitFabric(actor){
      const l=links[pass%2?links.length-1-k:k],{a,b}=l;
      const length=d.subVectors(a.p,b.p).length();
      if(length<1e-7)continue;
-     const alpha=l.compliance*inv;
+     const alpha=(tailored&&l.moving||l.compliance)*inv;
      const dl=(l.length-length-alpha*l.lambda)/(a.w+b.w+alpha);
      l.lambda+=dl;
      a.p.addScaledVector(d,dl*a.w/length);
@@ -559,10 +585,13 @@ function fitFabric(actor){
       for(const c of capsules)if(collide(p,c))a.hit=true;
       if(cape){
        // The open front parts behind a reaching elbow.
-       for(const c of arms)if(collide(p,c))a.hit=true;
+       for(const c of arms)if(!c.glove&&collide(p,c))a.hit=true;
        d.subVectors(p,a.target).clampLength(0,a.limit);
        p.copy(a.target).add(d);
-       if(rig.study)drapeOverSkirt(a)
+       if(rig.study){
+        for(const c of arms)if(c.glove&&collide(p,c))a.hit=true;
+        drapeOverSkirt(a)
+       }
       }
       if(kind==='coat'&&(i%width===0||i%width===width-1)){
        const side=i%width?1:-1;
@@ -702,6 +731,7 @@ function fitFabric(actor){
     a.v.subVectors(a.p,a.prev).multiplyScalar((a.hit?contact:1)/dt).clampLength(0,3.4*scale)
    }
   }
+  const finishBend=sleeve&&sleeveCrease(rig,bind,pos,columns,rows,scale);
   function render(){
    if(sx===1&&sy===1){
     for(const a of nodes)pos.setXYZ(a.index,a.p.x,a.p.y,a.p.z)
@@ -716,11 +746,16 @@ function fitFabric(actor){
      pos.setXYZ(i,d.x,d.y,d.z)
     }
    }
+   if(rig.study&&sleeve)finishBend();
    pos.needsUpdate=true;geometry.computeVertexNormals()
   }
   return {mesh,nodes,links,warp,width,kind,lower,targets,integrate,render,fitScarf,block:skin.geometry.userData.block}
  }
- const panels=garments.map(cut).sort((a,b)=>Number(a.kind==='apron')-Number(b.kind==='apron'));
+ const originals=garments.map(cut).sort((a,b)=>Number(a.kind==='apron')-Number(b.kind==='apron'));
+ // The Reader's study has tailored trousers. Only his original outfit
+ // uses a loose waist panel. Keep that panel out of the solver and bake.
+ const uniform=actor.id==='reader'?originals.filter(p=>p.kind!=='coat'):originals;
+ let panels=originals;
  // Cut the lower half of the dinner jacket from the same moving edge
  // as its tails. The pinned row still moves with thigh contact and the
  // seat. Continue it into the spine and chest instead of stacking a
@@ -831,7 +866,8 @@ function fitFabric(actor){
   }
  }
  let initial=true,wire;
- function step(dt,reset=false,colliders=[],gait=false){
+ function step(dt,reset=false,colliders=[],gait=false,reach=0){
+  reachOpen=reach;
   reset=initial||reset;initial=false;
   if(!(dt>0))dt=1/90;
   cushion=rig.study&&colliders.find(b=>b.cushion);
@@ -882,6 +918,7 @@ function fitFabric(actor){
   for(const c of arms){
    c.a.setFromMatrixPosition(c.start.matrixWorld).applyMatrix4(inverse);
    c.axis.setFromMatrixPosition(c.end.matrixWorld).applyMatrix4(inverse).sub(c.a);
+   if(c.glove)c.axis.multiplyScalar(2.27);
    c.inv=1/Math.max(1e-9,c.axis.lengthSq())
   }
   if(actor.id==='waitress'){
@@ -891,12 +928,6 @@ function fitFabric(actor){
    for(const i of [0,3])tilt=Math.max(tilt,1+axis.subVectors(legs[i+1].target,legs[i].target).normalize().dot(up));
    const radius=.060+.012*ease(tilt,.001,.009);
    for(const c of capsules)c.radius=rig.study?radius:clearance*scale
-  }
-  if(rig.study&&actor.id==='reader'){
-   // Taper into the seat at rest. Restore clearance before either
-   // thigh turns under the facing on the way into or out of a chair.
-   const fold=ease(lap.dot(up),-.99,-.84);
-   for(const c of capsules)c.radius=scale*(.095+.008*fold+.014*seated)
   }
   if(rig.study&&actor.id==='nurse'){
    for(const [i,c] of capsules.entries())c.radius=(i%2?.098:.096)*scale
@@ -945,7 +976,7 @@ function fitFabric(actor){
   if(reset)for(const panel of panels)for(const a of panel.nodes)a.v.set(0,0,0)
  }
  function debug(group){
-  const links=panels.flatMap(p=>p.warp);
+  const links=originals.flatMap(p=>p.warp);
   const geometry=new T.BufferGeometry(),pos=new T.Float32BufferAttribute(new Float32Array(links.length*6),3);
   geometry.setAttribute('position',pos);
   const lines=new T.LineSegments(geometry,new T.LineBasicMaterial({color:0xe7bb6d,transparent:true,opacity:.36,depthTest:false,depthWrite:false}));
@@ -953,8 +984,8 @@ function fitFabric(actor){
   wire=()=>{
    if(!group.visible)return;
    let i=0;
-   for(const {a,b} of links){a.p.toArray(pos.array,i);b.p.toArray(pos.array,i+3);i+=6}
-   pos.needsUpdate=true
+   for(const {a,b} of (panels===originals?links:panels.flatMap(p=>p.warp))){a.p.toArray(pos.array,i);b.p.toArray(pos.array,i+3);i+=6}
+   geometry.setDrawRange(0,i/3);pos.needsUpdate=true
   }
  }
  function render(){for(const p of panels)p.render();if(waist)waist.sew(false);if(wire)wire()}
@@ -971,6 +1002,8 @@ function fitFabric(actor){
  // Raise the skirt attachment to the new pelvis. Keep the hem and
  // apron ties registered with the dress, and recut the XPBD rest lengths.
  function refit(active,lift=0){
+  panels=active?uniform:originals;
+  if(uniform!==originals)for(const p of originals)p.mesh.visible=panels.includes(p);
   for(const p of panels){
    const panel=p.kind==='skirt'||p.kind==='coat'||p.kind==='apron';
    if(!panel&&!p.block)continue;
@@ -997,12 +1030,22 @@ function fitFabric(actor){
     }
     if(p.kind==='sleeve')for(let i=0;i<bind.count;i++){
      const y=bind.getY(i)/scale;
+     // Re-grade the sleeve with the fitted forearm, preserving the
+     // sewn cap and the cuff's overlap on the wrist.
+     const shorten=rig.rest.LeftHand.y-rig.stock.LeftHand.y;
+     bind.setY(i,bind.getY(i)+shorten*(1-ease(y,.855,1.422)));
      const side=bind.getX(i)>0?'Left':'Right';
      const elbow=rig.rest[side+'LowerArm'],wrist=rig.rest[side+'Hand'];
      const t=ease(y,.87,1.17);
      const cx=wrist.x+(elbow.x-wrist.x)*t;
      const dz=(wrist.z-elbow.z)*.1*Math.sin(Math.PI*t);
-     const fit=1-.09*(1-ease(y,.872,.96));
+     const trim=actor.id==='watchman'||actor.id==='driver';
+     const fit=1-(trim?.22:.09)*(1-ease(y,.872,trim?1.07:.96));
+     if(trim){
+      const cuff=1-ease(y,.875,1.06);
+      bind.setZ(i,wrist.z+(bind.getZ(i)-wrist.z)*(1-.16*cuff));
+      bind.setY(i,bind.getY(i)+.015*scale*cuff)
+     }
      // Keep the wrist centre, easing the outer sleeve into the coat.
      const j=3*i;
      // The serving arm and parcel hand in the painted views extend
@@ -1022,8 +1065,14 @@ function fitFabric(actor){
       const cuff=1-ease(y,.87,1.11);
       const shoulder=ease(y,1.15,1.33)*(1-ease(y,1.42,1.52));
       const trim=shoulder*ease(Math.abs(bind.getX(i))/scale,.13,.21);
-      bind.setXYZ(i,bind.getX(i)-Math.sign(cx)*scale*(.006*trim+.002*cuff),
-       bind.getY(i)+scale*(.027*cuff-.003*shoulder),bind.getZ(i)+.024*scale*cuff)
+      // Gather the poplin just above the buttoned cuff. Cut the
+      // shoulder seam further back around the deltoid.
+      const row=Math.floor(i/20),gather=Math.exp(-(((y-1.01)/.074)**2));
+      const flute=Math.sin(i%20*Math.PI*.6+row*.47)*gather;
+      const x=bind.getX(i)-cx,z=bind.getZ(i),dz=z-(.048-.065*t)*scale;
+      bind.setXYZ(i,bind.getX(i)+Math.sign(cx)*scale*(-.008*trim-.002*cuff-.008*gather)+x*(.10*gather+.052*flute-.12*cuff),
+       bind.getY(i)+scale*(.003*cuff-.001*shoulder),
+       z+dz*(.064*flute+.12*gather-.16*cuff)-scale*(.021*cuff+.022*shoulder))
      }
      if(actor.id==='patron'){
       const sign=Math.sign(cx),elbow=ease(y,.87,1.18);
@@ -1115,7 +1164,7 @@ function fitFabric(actor){
       for(const d of [0,2]){
        const edge=.42*p.stock[top+d]+.58*p.block[top+d];
        bind.array[j+d]+=gain*(edge*drape-bind.array[j+d])
-       if(d===2&&(actor.id==='guest'||actor.id==='reader')){
+       if(d===2&&actor.id==='guest'){
         bind.array[j+d]-=.011*scale*ease(-bind.array[j+d]/scale,.015,.096)
        }
       }
@@ -1134,12 +1183,6 @@ function fitFabric(actor){
        const z=bind.getZ(i),back=ease(-z,.012,.1);
        bind.setXYZ(i,x+dx+scale*(.001+.008*front),yTop-scale*drop*fall,
         z*(.980-.066*drop-(.105-.002*drop)*back)+scale*(.014*drop+.010)*ease(z,.04,.1))
-      }else if(actor.id==='reader'){
-       // Tucked shirt. Keep the moving facing inside the trouser seat.
-       const drop=1-u,t=2*Math.PI*(i%p.width)/(p.width-1);
-       const dart=ease(-Math.cos(t),.2,.85)*ease(drop,.15,.92);
-       bind.setXYZ(i,scale*(-Math.sin(t)*(.159+.009*drop)+.002*(t/Math.PI-1)),
-        scale*(1.14-.26*drop),scale*(.014+(.110-.008*drop)*Math.cos(t)+.014*dart))
       }else if(actor.id==='patron'){
        // Cut a symmetric front. Reversed placket endpoints on the old
        // coat sent one corner out past the abdomen as soon as it settled.
@@ -1214,8 +1257,8 @@ function fitFabric(actor){
      const v=2*(i%p.width)/(p.width-1)-1;
      const corner=ease(Math.abs(v),.56,1)*(1-ease(u,0,.23));
      const w=.101+.023*(1-u)-.022*corner;
-     const h=.724*(1-u)+u*1.069+.018*corner+.010*v*v*(1-u)**2;
-     bind.setXYZ(i,-v*w-.003,h,.097+.061*(1-u)-.055*v*v);
+     const h=.731*(1-u)+u*1.069+.018*corner+.010*v*v*(1-u)**2;
+     bind.setXYZ(i,-v*w-.003,h,.097+.056*(1-u)-.055*v*v);
      continue
     }
     const theta=2*Math.PI*(i%p.width)/p.width;
@@ -1258,13 +1301,14 @@ function fitFabric(actor){
       dx=-.003*(1-u)-.002*bell(.96,.117);dy=-.005*(1-u)
      }else if(actor.id==='driver'){
       dz=(.014-.030*front)*bell(.82,.20);
-      dy=(.018*out**4-.012)*(1-u)**3
+      dy=(.017*out**4-.014)*(1-u)**3;
+      dz-=.005*front*bell(.85,.15)+.006*(1-front)*(1-u)**2
      }else if(actor.id==='physicist'){
       dx=side*.004*(1-u);dy=-.003*(1-u)
      }
     }else if(p.kind==='sleeve'){
      if(actor.id==='driver'){
-      dx=side*(.009*bell(.98,.14)-.01*bell(1.46,.054));
+      dx=side*(.003*bell(.98,.14)-.01*bell(1.46,.054));
       dy=.014*(1-u)**3
      }else if(actor.id==='mother'){
       dx=side*(.005*bell(1.24,.14)-.008*bell(.985,.095));
@@ -1294,15 +1338,26 @@ function fitFabric(actor){
       const turn=ease(fall,.27,1);
       const across=-.052+.111*fall+(.14+.082*fall-.059*turn)*edge;
       const shoulder=1-ease(fall,.16,.42);
-      const depth=.133+.094*(1-Math.exp(-fall*4.8))+.035*fall
+      const depth=.133+.094*(1-Math.exp(-fall*4.8))+.035*fall+.009*turn
        +(.036+.143*edge)*turn+.004*ease(fall,.12,.36)*(1-ease(fall,.46,.64))-.013*shoulder*ease(edge,-.48,0);
       const curve=1.16+1.52*Math.exp(-fall*10);
       dx=across-x;
-      dy=1.55-.56*fall+.064*edge*fall-y;
+      dy=1.55-.583*fall+.072*edge*fall-y;
       dz=-depth+curve*across*across+.003*Math.cos(12*Math.PI*edge)-z
      }
     }
     bind.setXYZ(i,scale*(x+dx),scale*(y+dy),scale*(z+dz))
+   }
+   if(actor.id==='reader'&&p.kind==='sleeve'){
+    const dye=p.mesh.geometry.attributes.dye;
+    if(!p.stockDye)p.stockDye=dye.array.slice();
+    dye.array.set(p.stockDye);
+    p.mesh.userData.cuffEnd=active?60:0;
+    if(active)for(let i=0;i<dye.count;i++){
+     const tone=i<40?.95:i<60?.66:1;
+     dye.setXYZ(i,.352*tone,.329*tone,.279*tone)
+    }
+    dye.needsUpdate=true
    }
    if(actor.id==='matron'&&p.kind==='skirt'){
     p.mesh.userData.skirtStart=active?3*p.width:0;
@@ -1330,5 +1385,5 @@ function fitFabric(actor){
   if(waist){waist.mesh.visible=active;waist.sew(true)}
   initial=true
  }
- return {step,render,debug,metrics,panels,refit,waist:waist?.mesh}
+ return {step,render,debug,metrics,get panels(){return panels},refit,waist:waist?.mesh}
 }
