@@ -172,7 +172,7 @@ body:not(.controls) #ticket,body:not(.controls) #pauseKey,.editing #ticket,#tick
 </aside>
 <div id="erasure" hidden></div>
 
-<canvas id="view"></canvas><output id="build" data-version="e2afbba8"></output>
+<canvas id="view"></canvas><output id="build" data-version="c1714438"></output>
 <div id="dash" hidden>
 <svg aria-hidden="true" viewBox="0 0 1280 192" preserveAspectRatio="none">
  <defs>
@@ -6068,7 +6068,7 @@ function heightsAir(T,renderer,view,U,lamps,panes,roomScene){
  U.storyCars={value:Array.from({length:4},()=>new T.Vector4(0,-10000,0,0))};
  const uniforms={...U,stationGrade:{value:0},marketGrade:{value:0},filmBlack:{value:filmBlack},base:{value:solid.texture},depthTex:{value:solid.depthTexture},
   nearFar:{value:new T.Vector2(view.near,view.far)},rays:{value:view.projectionMatrixInverse},pose:{value:view.matrixWorld},
-  street:{value:Array.from({length:24},()=>new T.Vector4())},streetCount:{value:0},glass:{value:[]},facing:{value:[]},paneCount:{value:0},pitch:{value:0},steps:{value:24},
+  street:{value:Array.from({length:24},()=>new T.Vector4())},streetCount:{value:0},glass:{value:[]},facing:{value:[]},paneCount:{value:0},pitch:{value:0},steps:{value:24},adaptiveMarch:{value:false},
   lightTex:{value:air.texture},film:{value:picture.texture},softTex:{value:pyramid[2].texture},wide:{value:pyramid[3].texture},
   source:{value:null},axis:{value:new T.Vector2()}};
  U.glass=uniforms.glass;U.facing=uniforms.facing;U.paneCount=uniforms.paneCount;
@@ -6098,6 +6098,7 @@ function heightsAir(T,renderer,view,U,lamps,panes,roomScene){
     `+body})
  }
  const volume=shader(winterCones+`
+  uniform bool adaptiveMarch;
   uniform float brake,forHire;
   uniform sampler2D asphalt;
   uniform vec4 passing[4],storyCars[4];
@@ -6115,11 +6116,14 @@ function heightsAir(T,renderer,view,U,lamps,panes,roomScene){
    // Start the volume march at the visible set for the long-lens views.
    float skip=min(d,cutaway*length(rayAt()));
    eye+=skip*ray;d-=skip;
-   float ds=min(d,64.)/steps,jitter=.05+.9*hash(gl_FragCoord.xy);
+   // Preserve the full sampling budget for long beams. Nearby walls and
+   // silhouettes need fewer samples along their short visible segments.
+   float count=adaptiveMarch?ceil(mix(max(12.,steps*.6),steps,smoothstep(5.,42.,d))):steps;
+   float ds=min(d,64.)/count,jitter=.05+.9*hash(gl_FragCoord.xy);
    float warm=0.,mist=0.,cones=0.,headFog=0.;
    // Sample only the visible segment. The taxi's local forward axis follows the slope.
    for(int i=0;i<40;i++){
-    if(float(i)>=steps)break;
+    if(float(i)>=count)break;
     vec3 p=eye+ray*((float(i)+jitter)*ds);
     float wind=.55*sin(dot(p,vec3(.19,.62,.16))-clock*.32)+.31*sin(p.x*.67-p.y*.92+clock*.21);
     float weight=1.+.36*wind;
@@ -6666,15 +6670,24 @@ function heightsAir(T,renderer,view,U,lamps,panes,roomScene){
  function pass(material,target){
   quad.material=material;renderer.setRenderTarget(target);renderer.render(screen,eye)
  }
- return {resize(w,h,q){
+ const origin=new T.Vector3(),active=[];
+ const nearestPane=(a,b)=>origin.distanceToSquared(a.center)-origin.distanceToSquared(b.center);
+ let quality=2,mode='reference',profile=null,effects={};
+ function configure({variant=mode,monitor=profile,passes=effects}={}){
+  mode=variant;profile=monitor;effects=passes;
+  const scale=[.32,.48,.6][quality]*(mode==='compact'||mode==='balanced' ? .84 : 1);
+  uniforms.steps.value=[16,28,40][quality];
+  uniforms.adaptiveMarch.value=mode==='march'||mode==='balanced';
+  air.setSize(Math.ceil(solid.width*scale),Math.ceil(solid.height*scale))
+ }
+ return {configure,dimensions:()=>[air.width,air.height],resize(w,h,q){
   solid.samples=q===0?0:2;solid.setSize(w,h);picture.setSize(w,h);
-  const scale=[.32,.48,.6][q];uniforms.steps.value=[16,28,40][q];
-  air.setSize(Math.ceil(w*scale),Math.ceil(h*scale));
+  quality=q;configure();
   for(const b of pyramid){w=Math.ceil(w/2);h=Math.ceil(h/2);b.setSize(w,h)}
  },draw(scene,pitch,output=null){
   uniforms.nearFar.value.set(view.near,view.far);
   uniforms.pitch.value=pitch;
-  const origin=view.getWorldDirection(new T.Vector3()).multiplyScalar(U.cutaway.value).add(view.position);
+  view.getWorldDirection(origin).multiplyScalar(U.cutaway.value).add(view.position);
   if(U.cityNight.value){
    // Match the lifted shadow floor of the diner plate, including the crop.
    const weight=1-T.MathUtils.smoothstep(Math.hypot(origin.x-65,origin.z-125),24,65);
@@ -6689,37 +6702,52 @@ function heightsAir(T,renderer,view,U,lamps,panes,roomScene){
     lastMatte=matte
    }
   }
-  const byDistance=(a,b)=>origin.distanceToSquared(a)-origin.distanceToSquared(b);
   uniforms.streetCount.value=lampWeights(origin,lamps,uniforms.street.value,U.streetFloor.value,U.streetPower.value,U.mastSlope.value);
   U.tiltedMasts.value=U.mastSlope.value.some((s,i)=>i<uniforms.streetCount.value&&s.lengthSq()>0)?1:0;
 
-  const active=panes.filter(({center:p})=>Math.hypot(p.x-origin.x,p.y-origin.y,p.z-origin.z)<62).sort((a,b)=>byDistance(a.center,b.center)).slice(0,32);
-  uniforms.paneCount.value=active.length;
-  for(let i=0;i<active.length;i++)U.panePower.value[i]=active[i].feed?.value??1;
-  uniforms.glass.value=active.map(p=>p.center);
-  uniforms.facing.value=active.map(p=>p.axis);
-  // Three's vector-array uploader expects a full uniform block.
-  for(let i=active.length;i<32;i++){
-   uniforms.glass.value.push(panes[0].center);uniforms.facing.value.push(panes[0].axis)
+  active.length=0;
+  for(const pane of panes)if(origin.distanceToSquared(pane.center)<62*62)active.push(pane);
+  active.sort(nearestPane);
+  uniforms.paneCount.value=Math.min(active.length,32);
+  // Reuse the full vector arrays expected by Three's uniform uploader.
+  for(let i=0;i<32;i++){
+   const pane=active[i]||panes[0];
+   uniforms.glass.value[i]=pane.center;uniforms.facing.value[i]=pane.axis;
+   U.panePower.value[i]=pane.feed?.value??1
   }
+  profile?.start('street');
   renderer.setRenderTarget(solid);renderer.render(scene,view);
+  profile?.stop(renderer.info.render);
   const calls=renderer.info.render.calls;
-  pass(volume,air);pass(composite,picture);
+  profile?.start('volume');
+  if(effects.volume===false){
+   const old=renderer.getClearColor(new T.Color()),alpha=renderer.getClearAlpha();
+   renderer.setRenderTarget(air);renderer.setClearColor(0,0);renderer.clear();renderer.setClearColor(old,alpha)
+  }else pass(volume,air);
+  profile?.stop();
+  profile?.start('composite');
+  pass(composite,picture);
+  profile?.stop();
   let roomCalls=0;
-  { // Reflections remain visible with the interior lights or haze off.
+  if(effects.rooms!==false){ // Reflections remain visible with the interior lights or haze off.
    U.roomDepth.value=solid.depthTexture;
    const clear=renderer.autoClear;
    renderer.autoClear=false;
+   profile?.start('rooms');
    renderer.render(roomScene,view);
+   profile?.stop(renderer.info.render);
    renderer.autoClear=clear;
    roomCalls=renderer.info.render.calls
-  }
+  }else profile?.skip("rooms")
+  profile?.start('finish');
   let src=picture;
-  for(const b of pyramid){
+  if(effects.bloom!==false)for(const b of pyramid){
    uniforms.source.value=src.texture;uniforms.axis.value.set(1/src.width,1/src.height);
    pass(blur,b);src=b
   }
-  pass(grade,output);return calls+roomCalls+3+pyramid.length
+  pass(grade,output);
+  profile?.stop();
+  return calls+roomCalls+3+(effects.bloom===false?0:pyramid.length)
  }}
 }
 
@@ -13630,6 +13658,238 @@ function setupCameraDesk(rig,car){
 }
 
 </script>
+<script>// Opt in with ?lab. Timing never blocks on a GPU readback. The comparison
+// button separately captures a matched pair from one simulation update.
+function frameSummary(rows){
+ const values=k=>rows.map(r=>r[k]).filter(Number.isFinite).sort((a,b)=>a-b);
+ const percentile=(a,p)=>a.length?a[Math.ceil(a.length*p)-1]:null;
+ const ms=values('frame'),sum=ms.reduce((a,b)=>a+b,0);
+ const result={frames:ms.length,fps:sum?1000*ms.length/sum:null,median:percentile(ms,.5),p95:percentile(ms,.95),
+  over20:ms.filter(v=>v>20).length,over50:ms.filter(v=>v>50).length};
+ for(const key of ['cpu','characters','effects','calls','triangles','textures','geometries','street','volume','composite','rooms','finish','gpu']){
+  result[key]=percentile(values(key),.5)
+ }
+ return result
+}
+function renderMonitor(renderer){
+ const gl=renderer.getContext(),ext=gl.getExtension('EXT_disjoint_timer_query_webgl2');
+ let row,current,label,begin,started,previous;
+ const pending=[];
+ function poll(){
+  if(!ext||!pending.length)return;
+  const invalid=gl.getParameter(ext.GPU_DISJOINT_EXT);
+  while(pending.length){
+   const {query,data,key}=pending[0];
+   if(!invalid&&!gl.getQueryParameter(query,gl.QUERY_RESULT_AVAILABLE))break;
+   if(!invalid){
+    data[key]=gl.getQueryParameter(query,gl.QUERY_RESULT)/1e6;
+    if(['street','volume','composite','rooms','finish'].every(k=>k in data))
+     data.gpu=data.street+data.volume+data.composite+data.rooms+data.finish
+   }
+   gl.deleteQuery(query);pending.shift()
+  }
+ }
+ return {
+  available:!!ext,poll,reset(){previous=null},
+  begin(){
+   poll();started=performance.now();
+   row={frame:previous==null?null:started-previous,calls:0,triangles:0};
+   previous=started
+  },
+  skip(key){if(row)row[key]=0},
+  start(key){
+   if(!row)return;
+   label=key;begin=performance.now();
+   if(ext&&pending.length<25&&key!=='characters'&&key!=='effects'){
+    current=gl.createQuery();
+    if(current)gl.beginQuery(ext.TIME_ELAPSED_EXT,current)
+   }
+  },
+  stop(info){
+   if(!row)return;
+   if(current){
+    gl.endQuery(ext.TIME_ELAPSED_EXT);
+    pending.push({query:current,data:row,key:label});current=null
+   }else if(label==='characters'||label==='effects')row[label]=performance.now()-begin;
+   if(info){row.calls+=info.calls;row.triangles+=info.triangles}
+  },
+  end(){
+   const data=row;row=null;
+   data.cpu=performance.now()-started;
+   data.geometries=renderer.info.memory.geometries;data.textures=renderer.info.memory.textures;
+   return data
+  }
+ }
+}
+function renderingLab(renderer,air,company,resize,rewind){
+ const keys=new Set();
+ const monitor=renderMonitor(renderer),screen=renderer.domElement;
+ const panel=document.createElement('aside');
+ panel.style.cssText='position:fixed;inset:0;z-index:9999;pointer-events:none';
+ document.body.appendChild(panel);
+ const ui=panel.attachShadow({mode:'open'});
+ const stops=['04 · Union Station','02 · Main Street','Counter seats','Stack lights','Christmas party','Atomic Station','Center Bridge'];
+ ui.innerHTML=`<style>
+ :host{color:#eee8d9;font:12px/1.45 ui-monospace,monospace}
+ #tools{position:absolute;left:0;right:0;bottom:0;padding:9px 12px max(9px,env(safe-area-inset-bottom));background:#0e1515eb;pointer-events:auto;max-height:42vh;overflow:auto}
+ section{display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin:4px 0}
+ button,select{font:inherit;color:inherit;background:#1a2322;border:1px solid #48514e;border-radius:4px;padding:7px;cursor:pointer}
+ button.primary{background:#edc98c;color:#0f1616}strong{color:#edc98c;letter-spacing:.12em}input{accent-color:#edc98c;vertical-align:middle}
+ #split{width:min(220px,40vw)} #plate{position:absolute;inset:0;width:100%;height:100%}
+ #meter{position:absolute;top:10px;left:12px;background:#0e1515db;padding:7px;white-space:pre-wrap;max-width:92vw}
+ #results{white-space:pre;overflow:auto} [hidden]{display:none}
+ </style>
+ <canvas id="plate" hidden></canvas><div id="meter">Preparing Bellhaven…</div>
+ <div id="tools"><section><strong>27 / RENDER LAB</strong>
+ <select id="stop" aria-label="Camera stop">${stops.map(s=>'<option>'+s+'</option>').join('')}</select>
+ <select id="quality" aria-label="Resolution"><option>Low</option><option>Medium</option><option>High</option></select>
+ <select id="variant" aria-label="Lighting test"><option value="balanced">Compact + adaptive</option><option value="compact">Compact buffer</option><option value="march">Adaptive march</option><option value="reference">Reference</option></select>
+ <button id="compare" class="primary">Compare</button><button id="run">Run route</button><button id="save" disabled>Save JSON</button><button id="exit">Exit</button></section>
+ <section id="passes">Test passes <label><input type="checkbox" checked id="volume">Volume</label><label><input type="checkbox" checked id="rooms">Glass & vapor</label><label><input type="checkbox" checked id="snow">Snow</label><label><input type="checkbox" checked id="bloom">Bloom & diffusion</label></section>
+ <section id="compareBar" hidden>Reference <input id="split" type="range" aria-label="Wipe" value="50"> Test <label><input id="heat" type="checkbox">Difference ×8</label><span id="error"></span></section>
+ <div id="results"></div></div>`;
+ const $=id=>ui.getElementById(id),plate=$('plate'),ctx=plate.getContext('2d');
+ const params=new URLSearchParams(location.search);
+ const fmt=n=>Number.isFinite(n)?n.toFixed(1):'—';
+ const passes=()=>Object.fromEntries(['volume','rooms','snow','bloom'].map(k=>[k,$(k).checked]));
+ const apply=variant=>air.configure({variant,monitor,passes:variant==='reference'?{}:passes()});
+ let car,variant,compare=false,frozen=false,shots,route=null,rows=[],reports=[],warm=0,last=0;
+ const quality=el('quality');
+ $('quality').selectedIndex=quality.selectedIndex;
+ $('stop').selectedIndex=Math.max(0,stops.indexOf(params.get('scene')));
+ function select(){
+  shots=null;frozen=compare=false;plate.hidden=$('compareBar').hidden=true;
+  $('compare').textContent='Compare';
+  variant=$('variant').value;
+  apply(variant);
+  rows=[];monitor.reset();last=0
+ }
+ function jump(){
+  select();rewind();car.jump('view/'+$('stop').value)
+ }
+ $('stop').onchange=jump;
+ $('quality').onchange=()=>{quality.selectedIndex=$('quality').selectedIndex;resize();select()};
+ $('variant').onchange=select;
+ $('passes').onchange=()=>{
+  if($('variant').value==='reference')$('variant').value='balanced';
+  select()
+ };
+ $('exit').onclick=()=>{params.delete('lab');params.set('scene',$('stop').value);location.search=params};
+ $('compare').onclick=()=>{
+  if(frozen){select();return}
+  compare=true;$('compare').textContent='Resume'
+ };
+ function wipe(){
+  if(!shots)return;
+  const [a,b,diff]=shots,w=Math.round(a.width*$('split').value/100);
+  if($('heat').checked)ctx.putImageData(diff,0,0);
+  else{
+   ctx.putImageData(b,0,0);
+   if(w)ctx.putImageData(a,0,0,0,0,w,a.height);
+   if(w>0&&w<a.width){ctx.fillStyle='#edc98c';ctx.fillRect(w,0,1,a.height)}
+  }
+ }
+ $('split').oninput=$('heat').onchange=wipe;
+ function capture(){
+  ctx.drawImage(screen,0,0);
+  return ctx.getImageData(0,0,plate.width,plate.height)
+ }
+ function pair(draw){
+  plate.width=screen.width;plate.height=screen.height;
+  apply('reference');draw({},true);const a=capture();
+  apply(variant);draw(variant==='reference'?{}:passes(),true);const b=capture();
+  const diff=ctx.createImageData(a.width,a.height);
+  let sum=0,bad=0;
+  for(let i=0;i<a.data.length;i+=4){
+   let max=0;
+   for(let j=i;j<i+3;j++){
+    const v=Math.abs(a.data[j]-b.data[j]);sum+=v;max=Math.max(max,v);diff.data[j]=v*8
+   }
+   if(max>6)bad++;
+   diff.data[i+3]=255
+  }
+  const count=a.width*a.height;
+  $('error').textContent='Mean Δ '+(sum/count/3).toFixed(2)+'/255 · '+(100*bad/count).toFixed(2)+'% > 6';
+  shots=[a,b,diff];plate.hidden=$('compareBar').hidden=false;
+  wipe();frozen=true;compare=false;
+  $('meter').textContent='Frozen · '+$('stop').value+' · '+variant
+ }
+ function show(){
+  $('results').textContent=reports.length?'Stop                       Mode          FPS   p95 ms   CPU    GPU    >20 ms\n'+reports.map(r=>
+   r.stop.padEnd(27)+r.variant.padEnd(13)+[r.fps,r.p95,r.cpu,r.gpu].map(v=>fmt(v).padStart(7)).join('')+'   '+r.over20+'/'+r.frames).join('\n'):''
+ }
+ function advance(){
+  for(const input of ui.querySelectorAll('select,input,#compare'))input.disabled=!!route;
+  $('run').textContent=route?'Stop route':'Run route';
+  $('save').disabled=!!route||!reports.length;
+  if(!route){select();return}
+  $('stop').selectedIndex=route.index;
+  jump();variant=route.test?route.mode:'reference';apply(variant);
+  warm=0;route.ready=false;route.start=performance.now()
+ }
+ $('run').onclick=()=>{
+  if(route){route=null;advance();return}
+  if($('variant').value==='reference')$('variant').value='balanced';
+  reports=[];show();route={index:0,test:false,mode:$('variant').value};advance()
+ };
+ $('save').onclick=()=>{
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(reports,null,2)],{type:'application/json'}));
+  a.download='bellhaven-render.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+ };
+ function reset(){
+  if(route){route=null;advance();$('meter').textContent='Run interrupted'}
+  select()
+ }
+ addEventListener('resize',reset);
+ document.addEventListener('visibilitychange',reset);
+ function frame(vehicle,render){
+  if(!car){car=vehicle;jump()}
+  if(frozen||document.hidden)return;
+  monitor.begin();
+  // A fixed simulation step keeps the sequence independent of device speed.
+  const dt=1/60;
+  vehicle.step(dt,keys);
+  render(vehicle.pose(),false,dt,false,vehicle.spin);
+  const row=monitor.end();
+  if(frozen)return;
+  if(route&&!route.ready){
+   const loading=typeof atelierMeshes==='undefined'||(params.get('cast')!=='live'&&company?.entries.some(e=>e.live&&!e.player));
+   if(loading&&performance.now()-route.start<10000){
+    $('meter').textContent='Loading cast · '+$('stop').value;return
+   }
+   route.ready=true;route.timeout=!!loading;
+   rewind();car.jump('view/'+$('stop').value);monitor.reset();return
+  }
+  if(route&&warm++<30){monitor.reset();return}
+  if(row.frame!=null)rows.push(row);
+  if(!route&&rows.length>120)rows.shift();
+  const now=performance.now();
+  if(now-last>400||!last){
+   last=now;
+   const s=frameSummary(rows),size=air.dimensions().join('×');
+   const cast=company?.entries.filter(e=>e.live)||[];
+   $('meter').textContent=(route?(route.index+1)+'/7 · '+rows.length+'/120 · ':'')+variant+' · '+screen.width+'×'+screen.height+' · air '+size+
+    '\n'+fmt(s.fps)+' fps · p95 '+fmt(s.p95)+' ms · CPU '+fmt(s.cpu)+' · cast '+fmt(s.characters)+' · '+cast.filter(e=>e.player).length+'/'+cast.length+' baked'+
+    '\n'+(s.calls??0)+' scene draws · '+Math.round((s.triangles||0)/1000)+'k tris · '+(monitor.available?'GPU '+fmt(s.gpu)+' ms · volume '+fmt(s.volume):'GPU timing unavailable')
+  }
+  if(route&&rows.length===120){
+   reports.push({stop:$('stop').value,variant,build:el('build').dataset.version,
+    loadTimeout:route.timeout,baked:company?.entries.filter(e=>e.live&&e.player).map(e=>e.id),
+    mesh:mobileCast?'mobile':'full',quality:quality.value,canvas:[screen.width,screen.height],
+    air:air.dimensions(),passes:variant==='reference'?{}:passes(),...frameSummary(rows)});
+   show();
+   if(route.test)route.index++;
+   route.test=!route.test;
+   if(route.index===stops.length)route=null;
+   advance()
+  }
+ }
+ select();
+ return {frame,monitor,draw(draw){if(compare)pair(draw);else draw(variant==='reference'?{}:passes())}}
+}
+
+</script>
 <script>// The same cab, snow and optical stack as the single-road study, with a free yaw.
 function cityCamera({T,company,powder,banks,mirror,vapor,updateFigureDetail,animateStreet,train,scene,view,renderer,airPass,ground,U,tracks,cab,tails,roomHalo,groups,snowfall,stormFactor,snowGeo,flakes,finishes}){
  const deck=(x,z)=>town.yardHeight(x,z)+riverfront.lift(x,z);
@@ -13668,6 +13928,9 @@ function cityCamera({T,company,powder,banks,mirror,vapor,updateFigureDetail,anim
  }
  el('quality').onchange=()=>{resize();el('quality').blur()};
  addEventListener('resize',resize);resize();conditions();
+ const lab=castParams.has('lab')?renderingLab(renderer,airPass,company,resize,rewind):null;
+ const experiment=castParams.get('air');
+ if(!lab&&['compact','march','balanced'].includes(experiment))airPass.configure({variant:experiment});
  const priorEye=new T.Vector3(),priorRotation=new T.Quaternion();
  let priorFov;
  // Both approaches use the same performance. In a shift the clock comes
@@ -13930,7 +14193,10 @@ function cityCamera({T,company,powder,banks,mirror,vapor,updateFigureDetail,anim
   U.snowStep.value.set(dxWind,dzWind,reset||dt<.001?0:weatherDt);
   snowGeo.setDrawRange(0,snowfall[quality]*(weather===2?stormFactor:1));
 
+  lab?.monitor.start('characters');
   if(!p.shelter)updateFigureDetail();
+  lab?.monitor.stop();
+  lab?.monitor.start('effects');
   U.worldMinutes.value=minutes??([18,20,0][el('hour').selectedIndex]*60+U.clock.value/60);
   town.events.update(dt,view,cab,!framed&&!opening&&!sink);
   town.shelter.advance(dt);
@@ -13939,6 +14205,7 @@ function cityCamera({T,company,powder,banks,mirror,vapor,updateFigureDetail,anim
    return
   }
   vapor(view,cut);
+  lab?.monitor.stop();
   mirror.draw(renderer,view);
   if(insert==='side'||insert==='cabin'&&Math.abs(look.yaw)>.15){
    // Rear-facing street plate for the round wing mirror.
@@ -13948,7 +14215,16 @@ function cityCamera({T,company,powder,banks,mirror,vapor,updateFigureDetail,anim
    airPass.draw(scene,0,interior.wing);
    view.quaternion.copy(q);view.fov=fov;view.updateProjectionMatrix()
   }
-  airPass.draw(scene,grade*dz);
+  if(lab){
+   const snow=flakes.visible,bloom=U.bloom.value,soft=U.softness.value;
+   lab.draw(passes=>{
+    flakes.visible=snow&&passes.snow!==false;
+    U.bloom.value=passes.bloom===false?0:bloom;
+    U.softness.value=passes.bloom===false?0:soft;
+    airPass.draw(scene,grade*dz)
+   });
+   flakes.visible=snow;U.bloom.value=bloom;U.softness.value=soft
+  }else airPass.draw(scene,grade*dz);
   if(cabin)interior.draw(insert,U.worldMinutes.value);
   // Use the canvas depth buffer at full resolution, outside the street DOF.
   if(finishes.screen.visible&&!cabin)finishes.meter.draw(renderer,view,p.meter,U.worldMinutes.value,town.trim);
@@ -13968,7 +14244,7 @@ function cityCamera({T,company,powder,banks,mirror,vapor,updateFigureDetail,anim
   U.snowWind.value.set(0,0);
   endCard.style.opacity=0
  }
- return {render,conditions,rewind}
+ return {render,conditions,rewind,lab}
 }
 
 </script>
@@ -15503,7 +15779,7 @@ function openShift(car,world,depart,clear){
    e.stopImmediatePropagation();e.preventDefault();if(!e.repeat)pause()
   }else if(e.key.toLowerCase()==='t'&&!e.repeat)wait()
  },true);
- if(params.has('free')||params.has('scene')||params.has('events'))begin(true);
+ if(params.has('lab')||params.has('free')||params.has('scene')||params.has('events'))begin(true);
  return {tick,marks,project,get clockRate(){return pace()},get fieldSeconds(){return field},get minutes(){return run?loopClock.start+run.s.time*60/loopClock.hour:null},get paused(){return phase!=='road'||!!run?.s.pickup},get engine(){return phase==='road'||phase==='start'&&seconds>=openingBeats.lights}}
 }
 
@@ -24374,6 +24650,10 @@ function annexSound(ctx,master){
  let last=performance.now();
  function frame(now){
   const dt=Math.max(0,Math.min(.1,(now-last)/1000));last=now;
+  if(world.lab){
+   world.lab.frame(car,world.render);
+   requestAnimationFrame(frame);return
+  }
   if(night?.paused&&!document.hidden)night.project(dt);
   else if(!guide.visible&&!document.hidden){
    if(car.writtenOff)car.stop();else car.step(dt,keys);
