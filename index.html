@@ -172,7 +172,7 @@ body:not(.controls) #ticket,body:not(.controls) #pauseKey,.editing #ticket,#tick
 </aside>
 <div id="erasure" hidden></div>
 
-<canvas id="view"></canvas><output id="build" data-version="507a0e90"></output>
+<canvas id="view"></canvas><output id="build" data-version="e2afbba8"></output>
 <div id="dash" hidden>
 <svg aria-hidden="true" viewBox="0 0 1280 192" preserveAspectRatio="none">
  <defs>
@@ -9623,7 +9623,9 @@ function blackoutDriver(T,scene,cab,U,banks,ground,prints,company){
    const fade=checking?1-smooth(action,3.56,3.98):1-smooth(action,2.95,3.06);
    torch.quaternion.slerp(levelTorch,smooth(action,0,.18)*fade)
   }
-  if(t>4.07)company?.driver(actor,body,head,limbs,torch,t,phase);
+  if(t>4.07)company?.driver(actor,body,head,limbs,torch,t,phase,
+   !motion&&!checking&&!entry&&!action&&!carrying&&stride>.985&&climb<.01&&
+   Math.abs(turn)<.04&&Math.abs(elevation)<.05&&Math.abs(floor-level)<.008);
   for(let i=0;i<2;i++){
    tip.set(0,-.065,.043);limbs[i].boot.localToWorld(tip);
    const contact=footing(tip.x,tip.z);
@@ -15562,7 +15564,19 @@ function openShift(car,world,depart,clear){
 })();
 </script>
 <!-- The wardrobe loads independently. Street stand-ins remain available offline. -->
-<script async src="studio/blender/assets.js"></script>
+<script>
+const meshChoice=new URLSearchParams(location.search).get('mesh');
+const mobileCast=meshChoice==='mobile'||(meshChoice!=='full'&&matchMedia('(pointer:coarse)').matches);
+const wardrobeScript=document.createElement('script');
+wardrobeScript.src=mobileCast?'heights/mobile-meshes.js':'studio/blender/assets.js';
+if(mobileCast)wardrobeScript.onerror=()=>{
+ wardrobeScript.onerror=null;
+ const fallback=document.createElement('script');
+ fallback.src='studio/blender/assets.js';
+ document.head.appendChild(fallback)
+};
+document.head.appendChild(wardrobeScript);
+</script>
 <script>// Shared rest rig. Metres, +Y up, +Z forward, anatomical left is +X.
 // Bind at the origin. Move the actor by its parent, never by editing bind data.
 function createHumanoid(T,parent,height=1.82,landmarks={}){
@@ -21255,16 +21269,63 @@ function followHair(a,dt,reset,render){
 }
 
 </script>
-<script async src="heights/counter-cache.js"></script>
-<script>// A seekable local-space pose. Time is in 90 Hz ticks, including the wrap
-// interval. Only the current pair of poses needs to be unpacked per frame.
-function counterPlayer(a,clip){
- const {times,width,period,size,blocks}=clip;
- const bones=a.rig.skeleton.bones;
+<script>// The game loads only takes belonging to visible performers. The Studio never
+// imports the generated files. All poses are local to the street placement.
+const streetClips=Object.create(null);
+const streetTakes={
+ traveler:['wait','hail'],engineer:['offer','coffees'],present:['adjust','parcel'],
+ mother:['attend','together'],driver:['stride'],nurse:['watch'],physicist:['reel'],
+ watchman:['signal'],matron:['wait'],guest:['toast'],socialite:['toast']
+};
+function streetSurfaces(a){
+ if(a.id==='traveler')return a.wardrobe.studyCloth.filter(m=>m.visible).map(m=>m.geometry);
  const surfaces=a.fabric.panels.map(p=>p.mesh.geometry);
  if(a.fabric.waist)surfaces.push(a.fabric.waist.geometry);
- const expected=bones.length*4+11+surfaces.reduce((n,g)=>n+g.attributes.position.array.length,0);
- if(width!==expected||!times.length)return null;
+ return surfaces
+}
+function streetProps(p){
+ if(p.cups)return [p.cups[-1],p.cups[1]];
+ return [p.parcel||p.watch||p.glass||p.item].filter(Boolean)
+}
+function streetPlayer(members,clip,props){
+ const actors=members.map(a=>({a,bones:a.rig.skeleton.bones,surfaces:streetSurfaces(a)}));
+ const objects=streetProps(props);
+ const width=actors.reduce((n,{bones,surfaces})=>n+10+bones.length*4+
+  surfaces.reduce((s,g)=>s+g.attributes.position.array.length,0),objects.length*7);
+ if(width!==clip.width)return null;
+ const read=(o,s,q)=>{o.position.set(s(4096),s(4096),s(4096));q(o.quaternion)};
+ return poseDecoder(clip,(s,q)=>{
+  for(const o of objects)read(o,s,q);
+  for(const {a,bones,surfaces} of actors){
+   read(a.root,s,q);
+   for(const bone of bones)q(bone.quaternion);
+   a.rig.bones.Hips.position.set(s(4096),s(4096),s(4096));
+   for(const g of surfaces){
+    const p=g.attributes.position;
+    for(let k=0;k<p.array.length;k++)p.array[k]=s(4096);
+    p.needsUpdate=true;
+    g.computeVertexNormals()
+   }
+  }
+ })
+}
+
+const streetRequests=new Set();
+function requestStreetClip(id){
+ const diner=['waitress','patron','reader'].includes(id);
+ if(diner?typeof counterCache!=='undefined':streetClips[id])return;
+ const name=diner?'counter-cache':streetTakes[id]?'clips/'+id:null;
+ if(!name||streetRequests.has(name)||!document.createElement)return;
+ streetRequests.add(name);
+ const script=document.createElement('script');
+ script.src='heights/'+name+'.js';
+ document.head.appendChild(script)
+}
+
+</script>
+<script>// Shared two-block decoder for diner and street takes.
+function poseDecoder(clip,apply){
+ const {times,width,period,size,blocks}=clip;
  if(!size||blocks?.length!==Math.ceil(times.length/size))return null;
  // Hold just two decoded blocks for interpolation across boundaries.
  const slots=[0,1].map(()=>({index:-1,values:new Int16Array(width*size)}));
@@ -21298,11 +21359,24 @@ function counterPlayer(a,clip){
   const u=(tick-times[lo])/((times[hi]??period)-times[lo]);
   const next=hi%times.length,left=block(lo),right=block(next);
   let i=(lo%size)*width,j=(next%size)*width;
-  const scalar=()=>((1-u)*left[i++]+u*right[j++])/20000;
+  const scalar=(scale=20000)=>((1-u)*left[i++]+u*right[j++])/scale;
   function rotation(out){
    out.fromArray(left,i).normalize().slerp(q.fromArray(right,j).normalize(),u);
    i+=4;j+=4
   }
+  apply(scalar,rotation,props)
+ }
+}
+// A seekable local-space pose. Time is in 90 Hz ticks, including the wrap
+// interval. Only the current pair of poses needs to be unpacked per frame.
+function counterPlayer(a,clip){
+ const {times,width}=clip;
+ const bones=a.rig.skeleton.bones;
+ const surfaces=a.fabric.panels.map(p=>p.mesh.geometry);
+ if(a.fabric.waist)surfaces.push(a.fabric.waist.geometry);
+ const expected=bones.length*4+11+surfaces.reduce((n,g)=>n+g.attributes.position.array.length,0);
+ if(width!==expected||!times.length)return null;
+ return poseDecoder(clip,(scalar,rotation,props)=>{
   for(const bone of bones)rotation(bone.quaternion);
   a.rig.bones.Hips.position.set(scalar(),scalar(),scalar());
   const prop=props.pot||props.item||props.glass;
@@ -21319,7 +21393,7 @@ function counterPlayer(a,clip){
    p.needsUpdate=true;
    g.computeVertexNormals()
   }
- }
+ })
 }
 
 </script>
@@ -21401,6 +21475,24 @@ function cityPerformers(world,U,atmosphere,surface,options={}){
   e.tracks=new Map();
   a.root.traverseVisible(o=>shade(o,e))
  }
+ // Only the mobile wardrobe supplies a second index buffer. Keep hero
+ // geometry on the Driver and mirror passenger, who can fill the frame.
+ function meshDetail(e,pixels){
+  const far=pixels<(e.far?115:90);
+  if(far===!!e.far)return;
+  e.far=far;
+  e.a.wardrobe.pieces.forEach((mesh,i)=>{
+   const packed=atelierMeshes[e.id][i][7];
+   if(!packed)return;
+   const g=mesh.geometry;
+   if(!mesh.userData.nearIndex){
+    mesh.userData.nearIndex=g.index;
+    const bytes=Uint8Array.from(atob(packed),c=>c.charCodeAt(0));
+    mesh.userData.farIndex=new T.BufferAttribute(new Uint16Array(bytes.buffer),1)
+   }
+   g.setIndex(far?mesh.userData.farIndex:mesh.userData.nearIndex)
+  })
+ }
  function action(e,key,u,t){
   if(!e.tracks.has(key)){
    const props=group(e.stage);
@@ -21410,6 +21502,21 @@ function cityPerformers(world,U,atmosphere,surface,options={}){
   }
   for(const [k,c] of e.tracks)c.props.visible=k===key;
   const {track}=e.tracks.get(key);
+  if(streetTakes[e.id]){
+   const clip=options.baked!==false&&streetClips[e.id]?.[key];
+   const slot=e.tracks.get(key);
+   if(clip&&slot.player===undefined)slot.player=streetPlayer(e.pair||[e.a],clip,track.props);
+   e.player=clip&&slot.player;
+   if(e.player){
+    const partial=key==='hail'||key==='offer';
+    const tick=partial?clamp(e.hail||0)*(clip.period-1):u*clip.period;
+    e.player(tick);
+    if(e.id==='traveler'){
+     bag.visible=true;bag.position.set(.335,0,-.372);bag.rotation.set(0,1.47,0)
+    }
+    return track
+   }
+  }
   if(e.player)e.player((e.id==='waitress'?t%32:u*period(key))*90,track.props);
   else{
    track.sample(u);
@@ -21481,10 +21588,13 @@ function cityPerformers(world,U,atmosphere,surface,options={}){
   const members=e.pair||[e.a],delta=t-e.last;
   const start=options.profile?performance.now():0;
   const reset=delta<0||delta>.5;
+  const wasBaked=!!e.player;
   if(options.baked===false)e.player=undefined;
+  else requestStreetClip(e.id);
   const clip=options.baked!==false&&typeof counterCache!=='undefined'&&counterCache[e.id];
   if(clip&&e.player===undefined)e.player=counterPlayer(e.a,clip);
-  const n=reset||e.player?1:Math.max(1,Math.min(options.mobile?1:2,Math.ceil(delta*90-1e-6)));
+  const single=reset||e.player||(options.baked!==false&&streetClips[e.id]);
+  const n=single?1:Math.max(1,Math.min(options.mobile?1:2,Math.ceil(delta*90-1e-6)));
   const dt=reset?1/90:Math.min(1/60,delta/n);
   // Props use world-space grip queries in the studio. Temporarily detach
   // from the placement transform for both the IK and the fabric solve.
@@ -21493,9 +21603,15 @@ function cityPerformers(world,U,atmosphere,surface,options={}){
    for(let i=n-1;i>=0;i--){
     for(const a of members){a.rig.reset();a.root.position.setScalar(0);a.root.rotation.set(0,0,0)}
     const {key,u,track}=perform(e,t-i*dt);
-    if(e.player)poseDigits(e.a,key,u,false);
-    else for(const a of members)finish(a,key,u,track,dt||1/90,reset,i===0);
-    e.stage.userData.take=key
+    if(e.player){
+     for(const a of members){
+      if(a.id==='engineer'){a.root.updateMatrixWorld(true);followHair(a,dt,reset,i===0)}
+      poseDigits(a,key,u,false)
+     }
+    }
+    else for(const a of members)finish(a,key,u,track,dt||1/90,reset||wasBaked,i===0);
+    e.stage.userData.take=key;
+    if(i===0&&options.capture)options.capture(members,track.props||{});
    }
   }finally{e.pivot.add(e.stage)}
   if(options.profile){
@@ -21550,6 +21666,7 @@ function cityPerformers(world,U,atmosphere,surface,options={}){
    if(actor)actor.root.visible=false;
    if(child)child.actor.root.visible=false;
    for(const item of child?[e,child]:[e]){
+    meshDetail(item,pixels);
     item.lightRig.keyDir.value.copy(e.light).sub(bounds.center).normalize();
     item.lightRig.edge.value=.42+1.04*U.lights.value;
     item.lightRig.fill.value=.63+.36*U.lights.value
@@ -21557,7 +21674,7 @@ function cityPerformers(world,U,atmosphere,surface,options={}){
    const rate=options.mobile?(pixels>135||e.study?30:pixels>75?20:12):pixels>135?60:24;
    if(t-e.last>=(e.player&&pixels>100?1/90:1/rate)-1e-5||t<e.last||e.study!==e.previous||e.hail!==e.previousHail){
     e.previousHail=e.hail;
-    sample(e,t);e.previous=e.study
+    sample(e,t);if(child)child.player=e.player;e.previous=e.study
    }
   }
  }
@@ -21565,7 +21682,7 @@ function cityPerformers(world,U,atmosphere,surface,options={}){
  // The old geometry is hidden, but its sockets still drive prints and light.
  let walker,rider;
  const empty={colliders:[]};
- function driver(actor,body,head,limbs,torch,t,phase){
+ function driver(actor,body,head,limbs,torch,t,phase,steady=false){
   if(typeof atelierMeshes==='undefined')return;
   if(!walker){
    const keep=new Set();
@@ -21575,7 +21692,7 @@ function cityPerformers(world,U,atmosphere,surface,options={}){
    prepare(walker);
    walker.pivot.scale.setScalar(walker.scale);
   }
-  if(t>=walker.last&&t-walker.last<1/(options.mobile?30:60)-1e-5)return;
+  if(t>=walker.last&&t-walker.last<1/(options.capture?120:options.mobile?30:60)-1e-5)return;
   actor.updateWorldMatrix(true,false);
   walker.pivot.updateWorldMatrix(true,false);
   const inv=walker.pivot.matrixWorld.clone().invert();
@@ -21587,6 +21704,15 @@ function cityPerformers(world,U,atmosphere,surface,options={}){
   lightRig.edge.value=.58+.76*U.lights.value;
   sample(walker,t,()=>{
    const b=a.rig.bones;
+   // Use cached cloth only for straight level strides. Keep exact boot and
+   // flashlight targets, including on the frame that returns to live IK.
+   const clip=steady&&options.baked!==false&&streetClips.driver?.stride;
+   if(clip&&!walker.stride)walker.stride=streetPlayer([a],clip,{});
+   walker.player=clip&&walker.stride;
+   if(walker.player){
+    walker.player(loop(phase/tau-clip.offset)*clip.period);
+    a.rig.reset()
+   }
    b.Hips.position.add(V(body.position.x,body.position.y-.86,body.position.z));
    b.Spine.quaternion.identity().slerp(body.quaternion,.56);
    b.Chest.quaternion.identity().slerp(body.quaternion,.44);
@@ -21624,18 +21750,19 @@ function cityPerformers(world,U,atmosphere,surface,options={}){
  }
  function report(){
   const visible=entries.filter(e=>e.live),frames=Math.max(1,stats.frames);
-  const text=' · '+visible.length+' cast ('+visible.filter(e=>e.player).length+' baked) · '+
-   (stats.ms/frames).toFixed(1)+' ms pose · '+(stats.steps/frames).toFixed(1)+' live steps';
+  const lod=typeof mobileCast!=='undefined'&&mobileCast?'mobile':'full';
+  const text=' · '+lod+' · '+visible.length+' cast ('+visible.filter(e=>e.player).length+' baked) · '+
+   (stats.ms/frames).toFixed(1)+' ms pose · '+(stats.steps/frames).toFixed(1)+' live steps'+(walker?.player?' · stride':'');
   stats.ms=stats.steps=stats.frames=0;
   return text
  }
  function configure(settings){
   if('baked' in settings&&settings.baked!==options.baked){
-   for(const e of entries)if(e.player||e.id==='waitress'||e.id==='reader'||e.id==='patron')e.last=-Infinity
+   for(const e of entries)e.last=-Infinity
   }
   Object.assign(options,settings)
  }
- return {place,attach,update,driver,passenger,entries,report,configure}
+ return {place,attach,update,driver,passenger,entries,report,configure,driverBaked:()=>!!walker?.player}
 }
 
 </script>
