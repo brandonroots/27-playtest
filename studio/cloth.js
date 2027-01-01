@@ -149,6 +149,17 @@ function makeCoat(){
     if(delta.lengthSq()>limit**2)p.copy(above).addScaledVector(delta,limit/delta.length())
    }
   }
+  // Solve paired edges after the knee contacts. They are free to
+  // travel together across the fly without inflating the whole front.
+  if(rig.study)for(let i=width;i<points.length;i+=width){
+   const left=points[i],right=points[i+width-1];
+   const gap=.003*ease(i/width,0,2);
+   const move=.5*(gap-right.x+left.x);
+   if(move>0){
+    left.x-=move;right.x+=move;
+    contacts[i]=contacts[i+width-1]=1
+   }
+  }
   for(let i=width;i<points.length;i++){
    const v=velocity[i].subVectors(points[i],previous[i]).multiplyScalar(1/dt);
    if(contacts[i])v.multiplyScalar(.78);
@@ -178,14 +189,23 @@ function makeCoat(){
    normal.copyAt(j,bodice.attributes.normal,waist+(14+j)%56)
   }
  }
- const stock=rest.map(p=>p.y),seam=top.map(p=>p.y);
+ const stockWidth=rest.map(p=>p.x),stockDepth=rest.map(p=>p.z),stock=rest.map(p=>p.y),seam=top.map(p=>p.y);
  function refit(rise){
   panel.position.y=-rig.rest.Hips.y;
   top.forEach((p,i)=>p.y=seam[i]+rise);
   rest.forEach((p,i)=>{
    const row=Math.floor(i/width),idx=2*i-row;
    p.y=stock[i]+rise*(1-row/(rows-1));
+   // Reshape the front fall below the last button. Keep the back
+   // pleat deep enough to clear the calf on the return step.
+   p.z=stockDepth[i]-(rise?0.005:0)*ease(stockDepth[i],.03,.17)*ease(row,0,8);
+   p.x=stockWidth[i]*(rise?1-.014*ease(row,0,7):1);
+   if(rise)p.z-=.009*ease(p.z,.024,.141)*Math.sin(Math.PI*row/(rows-1))**2;
+   pattern.setX(idx,p.x);
+   if(i%width)pattern.setX(idx-1,(p.x+rest[i-1].x)*.5);
    points[i].copy(p);
+   pattern.setZ(idx,p.z);
+   if(i%width)pattern.setZ(idx-1,(p.z+rest[i-1].z)*.5);
    pattern.setY(idx,p.y);
    if(i%width<width-1)pattern.setY(idx+1,(p.y+stock[i+1]+rise*(1-row/(rows-1)))/2)
   });
@@ -322,5 +342,6 @@ function pose(t,neutral,seated){
   }
  }else sampleBody(t,neutral,seated);
  for(const s of sleeves)s.render();
+ if(rig.study&&typeof poseDigits==='function')poseDigits(fit('traveler'),key,t/takes[key],neutral);
  garment.render();lastPose={signature,t}
 }

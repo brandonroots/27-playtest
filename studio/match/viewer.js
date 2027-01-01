@@ -19,6 +19,7 @@ lighting.fill.value=1.31;lighting.edge.value=.78;
 const room=new T.Scene(),lens=new T.OrthographicCamera();
 room.background=new T.Color(0x5a594b);
 const selectModel=$('model');
+if(query.get('trace')==='1')$('mode').selectedIndex=12;
 selectModel.value=query.get('model');
 if(!selectModel.value)selectModel.value='original';
 selectModel.onchange=()=>load();
@@ -40,6 +41,7 @@ function load(){
  const a=fittingPose(id,j,model);
  room.add(a.root,lab.props);
  diagnostics.start(id,j,v,a);
+ traceEditor.start(id,j,v,a,model);
  $('storage').textContent='';
  reset()
 }
@@ -110,7 +112,7 @@ function renderAngle(angle){
  if(w===320&&angle===plate.angle)diagnostics.capture();
 }
 function updateLink(){
- history.replaceState(null,'','?cast='+person.value+'&view='+j+(closeUp?'&head=1':'')+(selectModel.value==='original'?'':'&model='+selectModel.value))
+ history.replaceState(null,'','?cast='+person.value+'&view='+j+(closeUp?'&head=1':'')+($('mode').selectedIndex===12?'&trace=1':'')+(selectModel.value==='original'?'':'&model='+selectModel.value))
 }
 function frameHead(){
  // Center the union of both silhouettes. Only the viewport changes.
@@ -148,7 +150,7 @@ function draw(){
  }
  lastZoom=z*100;
  $('turn').hidden=mode!==7;
- $('slide').hidden=mode>1&&mode!==3;
+ $('slide').hidden=mode>1&&mode!==3&&mode!==12;
  $('slideTitle').textContent=mode===1?'Wipe':'Artwork';$('value').textContent=$('fade').value+'%';
  const [iou,h,t,l,err]=v.metrics;
  $('score').innerHTML=mode===7?'Free orbit · scores paused':dx||dy||scale!==1?'Custom alignment · reset for scores':
@@ -162,7 +164,17 @@ function draw(){
  const drawLayer=c=>ctx.drawImage(c,0,0);
  const model=()=>ctx.drawImage(shaded,...lens.userData.crop);
  const paused=mode===7||dx!==0||dy!==0||scale!==1;
- if(mode>=8){
+ $('tracing').hidden=mode!==12;
+ const subject=artTraces[person.value]?person.value:'guest',link=$('guestLink');
+ link.hidden=mode===12&&subject===person.value&&j<2;
+ link.href='?cast='+subject+'&model=blender&view='+(j===1?1:0)+'&trace=1';
+ link.textContent='Explore '+castList[subject][0]+'’s traces →';
+ if(mode===12){
+  model();ctx.globalAlpha=alpha;paint(still);ctx.globalAlpha=1;
+  $('analysis').hidden=true;
+  traceEditor.show(z,paused);
+  return
+ }else if(mode>=8){
   if(paused||mode===11){model();ctx.globalAlpha=paused?.5:.85;paint(still);ctx.globalAlpha=1}
  }else if(mode===7)model();
  else if(mode===6){
@@ -230,6 +242,7 @@ function zoom(){
 $('zoom').oninput=zoom;
 for(const k of ['fade','dx','dy','size','mode','points'])$(k).oninput=draw;
 $('mode').oninput=$('orbit').oninput=()=>{
+ updateLink();
  const angle=plate.angle+($('mode').selectedIndex===7?+$('orbit').value:0);
  if(lens.userData.angle!==angle)renderAngle(angle);
  draw()
@@ -239,16 +252,19 @@ function platePoint(x,y){
  const r=proof.getBoundingClientRect(),f=320/r.width;
  return [160+((x-r.left)*f-160-pan[0])/zoomFactor(),256+((y-r.top)*f-288-pan[1])/zoomFactor()]
 }
-frame.onpointerdown=e=>{frame.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,...pan];frame.onpointermove(e)};
-frame.onpointercancel=()=>drag=null;
+frame.onpointerdown=e=>{frame.setPointerCapture(e.pointerId);
+ if(!e.shiftKey&&traceEditor.down(e))return;
+ drag=[e.clientX,e.clientY,...pan];frame.onpointermove(e)};
+frame.onpointercancel=()=>{drag=null;traceEditor.up(true)};
 frame.onpointerup=e=>{
+ traceEditor.up(false);
  if(drag&&$('mode').selectedIndex===11&&!$('jointControls').hidden&&Math.hypot(e.clientX-drag[0],e.clientY-drag[1])<4){
   diagnostics.mark(...platePoint(e.clientX,e.clientY))
  }
  drag=null
 };
 frame.onpointermove=e=>{
- if(!drag)return;
+ if(traceEditor.move(e)||!drag)return;
  if(!$('analysis').hidden&&!$('boxHelp').hidden&&!e.shiftKey){
   diagnostics.box(platePoint(drag[0],drag[1]),platePoint(e.clientX,e.clientY));return
  }

@@ -14,10 +14,13 @@ canvas{position:absolute;left:50%;top:50%;height:100%;max-width:none;transform:t
 #score{border-block:1px solid var(--line);padding:14px 0;line-height:1.8}p{margin:0;line-height:1.55;color:#acb4af;font-size:13px}
 #offset label{margin:6px 0}strong{color:#f2c786;font-weight:500}em{color:#71dfe4;font-style:normal}
 @media(max-width:800px){main{grid-template-columns:1fr}#frame{height:52vh}aside{padding-bottom:24px}}
-#analysis{display:grid;gap:8px;padding:12px;background:#1b211f;border:1px solid var(--line);border-radius:6px}
+#tracing,#analysis{display:grid;gap:8px;padding:12px;background:#1b211f;border:1px solid var(--line);border-radius:6px}
 #regional,#jointScore{line-height:1.65;letter-spacing:0}#jointControls{display:grid;gap:8px}
 #legend i{font-style:normal}#jointControls button{font-size:12px}summary{cursor:pointer;color:var(--gold)}
 @media(min-width:801px){main section{position:sticky;top:14px;align-self:start}}
+#traceActions{display:grid;gap:9px}#traceOptions{display:flex;flex-wrap:wrap;gap:6px 12px}
+#tracing label{gap:5px}#tracing button{font-size:12px}#tracing output{letter-spacing:0;line-height:1.5}
+#traceStatus{color:var(--gold)}button:disabled{opacity:.5;cursor:default}
 </style></head>
 <body><header><b>27</b> Reference match <a id="back" href="../index.html">Performance studio ↗</a></header>
 <main><section><div id="frame"><canvas id="proof" width="640" height="1152"></canvas></div>
@@ -26,9 +29,26 @@ canvas{position:absolute;left:50%;top:50%;height:100%;max-width:none;transform:t
 <label id="modelRow">Model<select id="model"><option value="original">Original</option><option value="blender">Blender study</option><option value="clay">Clay</option><option value="body">Body study</option></select></label>
 <nav><button id="prev" aria-label="Previous">‹</button><select id="person" aria-label="Character"></select><button id="next" aria-label="Next">›</button></nav>
 <nav id="views"><button>Profile</button><button>Front</button><button>¾</button><button>Back</button></nav>
-<label>Compare<select id="mode"><option>Fade</option><option>Wipe</option><option>Shape difference</option><option>Silhouettes</option><option>Contours</option><option>Before / after</option><option>Pixel difference</option><option>Orbit</option><option>Signed heatmap</option><option>Internal edges</option><option>Tonal difference</option><option>Joint landmarks</option></select></label>
+<label>Compare<select id="mode"><option>Fade</option><option>Wipe</option><option>Shape difference</option><option>Silhouettes</option><option>Contours</option><option>Before / after</option><option>Pixel difference</option><option>Orbit</option><option>Signed heatmap</option><option>Internal edges</option><option>Tonal difference</option><option>Joint landmarks</option><option>Feature traces</option></select></label>
 <label id="slide"><span id="slideTitle">Artwork</span><input type="range" id="fade" value="50"><output id="value"></output></label>
-<label id="turn" hidden>Rotation<input type="range" id="orbit" min="-180" max="180" value="0"></label><label>Zoom<input type="range" id="zoom" min="100" max="500" value="100"></label>
+<div id="tracing" hidden>
+<div id="traceOptions">
+<label><input type="checkbox" id="meshEdges" checked><em>Model</em></label>
+<label><input type="checkbox" id="artEdges" checked><strong>Trace</strong></label>
+<label><input type="checkbox" id="whiskers">Gaps</label></div>
+<label>Line opacity<input type="range" id="lineOpacity" min="5" max="100" value="90"></label>
+<div id="traceActions">
+<nav><select id="feature" aria-label="Traced feature"></select><button id="focusTrace">Focus</button></nav>
+<output id="traceScore"></output>
+<label><input type="checkbox" id="editTrace">Edit control points</label>
+<nav><button id="undoTrace">Undo</button><button id="restoreTrace">Restore</button><button id="exportTrace">Export JSON</button></nav>
+<details><summary>Drawing and measuring</summary>
+<p>Choose a feature to isolate it. Drag a gold anchor or a round handle to reshape the trace. Shift-drag to pan. Edits stay in this browser until exported and rebuilt in Blender. Restore resets the selected drawing.</p>
+<p>Gaps run from the trace to the closest visible edge of the corresponding mesh parts. Distances use the 512 px plate. P95 is the gap at the 95th percentile. Hidden or missing parts can give large gaps or no reading. The overlap scores use the original masks.</p></details>
+</div>
+<p id="traceStatus"></p>
+</div>
+<label id="turn" hidden>Rotation<input type="range" id="orbit" min="-180" max="180" value="0"></label><label>Zoom<input type="range" id="zoom" min="100" max="800" value="100"></label>
 <label><input type="checkbox" id="points"> Contour landmarks</label>
 <label><input type="checkbox" id="lock" checked> Lock registration</label>
 <div id="offset" hidden><label>Scale<input type="range" id="size" min="80" max="120" step=".1" value="100"></label>
@@ -46,6 +66,7 @@ canvas{position:absolute;left:50%;top:50%;height:100%;max-width:none;transform:t
 <nav><button id="clearMark">Clear joint</button><button id="restoreMarks">Reset marks</button></nav><output id="storage"></output></div>
 <details><summary>How to read these scores</summary>
 <p>Regions are horizontal bands, including clothing and props. The heatmap brightens with distance up to 9 px. Edges and brightness compare the shared interior, inset 3 px. Positive bias means a brighter model. A dash means no samples. Joint errors use estimated targets across the whole figure. Only the Waitress front and profile have starter marks. Edits are local to the character and view. All distances use the 512 px figure height.</p></details></div>
+<a id="guestLink" href="?cast=guest&amp;model=blender&amp;view=0&amp;trace=1">Explore The Guest’s traces →</a>
 <p id="note"></p><a id="source" target="_blank">Open sheet ↗</a><a id="ensemble" target="_blank">Original group drawing ↗</a>
 </aside></main>
 <canvas id="screen"></canvas><div hidden><input id="bones"><input id="cloth"><input id="cut"><input id="tempo" value="50"><input id="take" value="rest"></div>
@@ -53,4 +74,4 @@ canvas{position:absolute;left:50%;top:50%;height:100%;max-width:none;transform:t
 <script src="../portrait.js"></script><script src="../model.js"></script><script src="../cloth.js"></script><script src="../motion.js"></script>
 <script src="../cast.js"></script><script src="../fabric.js"></script><script src="../vehicle.js"></script><script src="../repertory.js"></script>
 <script src="../props.js"></script><script src="../actions.js"></script><script src="../lab.js"></script><script src="../blender/assets.js"></script><script src="../blender/rig.js"></script><script src="../blender/adapter.js"></script><script src="pose.js"></script>
-<script src="plates.js"></script><script src="../blender/proofs.js"></script><script src="light.js"></script><script src="diagnostics.js"></script><script src="viewer.js"></script></body></html>
+<script src="plates.js"></script><script src="../blender/proofs.js"></script><script src="light.js"></script><script src="diagnostics.js"></script><script src="traces.js"></script><script src="edges.js"></script><script src="editor.js"></script><script src="viewer.js"></script></body></html>

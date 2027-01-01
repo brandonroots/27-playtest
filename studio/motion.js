@@ -3,13 +3,15 @@ const takes={
  story:34,rest:2,wait:8,cold:6,hail:5,lift:7,walk:1.12,carry:1.28,brisk:.94,twist:4,swim:4.4,potato:3.6
 };
 const tau=2*Math.PI;
-function footfall(phase,stride){
+// Heel strike and toe-off measured from the ankle on each Traveler last.
+const oxfordRoll=[-.078,.177],flatRoll=[-.081,.145];
+function footfall(phase,stride,pivots=flatRoll){
  // Stance travels backwards at exactly ground speed. Roll over the heel on
  // contact and the ball before lift-off, then recover with a bent knee.
  const stance=.61,air=1-stance,u=clamp((phase-stance)/air);
  const roll=-.16*(1-ease(phase,0,.095))+.42*ease(phase,.465,.65)-.58*ease(phase,.66,.96);
  const lift=.093*Math.sin(Math.PI*u)**2*(1.3-.65*u);
- const pivot=roll<0?-.081:.145;
+ const pivot=pivots[roll<0?0:1];
  const offset=V(0,-.082,pivot);
  const rotation=new T.Quaternion().setFromAxisAngle(V(1,0,0),roll);
  const ankle=offset.clone().sub(offset.clone().applyQuaternion(rotation));
@@ -56,10 +58,11 @@ function sampleBody(t,neutral,seated,key=$('take').value){
   -.038*weight-.019*shiver-.027*hail);
  for(const s of [-1,1]){
   const side=s>0?'Left':'Right',raise=s>0?hail:0,load=s>0?held:0;
-  const f=footfall((phase+(s>0?0:.5)+10)%1,stride);
+  const pivots=rig.study?oxfordRoll:flatRoll;
+  const f=footfall((phase+(s>0?0:.5)+10)%1,stride,pivots);
   const ankle=rig.rest[side+'Foot'].clone().lerp(f.ankle.setX(s*.067),gait);
   const sole=new T.Quaternion().slerp(f.rotation,gait);
-  for(const z of [-.081,.145])ankle.y=Math.max(ankle.y,-V(0,-.082,z).applyQuaternion(sole).y);
+  for(const z of pivots)ankle.y=Math.max(ankle.y,-V(0,-.082,z).applyQuaternion(sole).y);
   rig.solve(side+'UpperLeg',side+'LowerLeg',side+'Foot',ankle,V(.12*s,0,1),sole);
   const shoulder=B[side+'Shoulder'],upper=B[side+'UpperArm'],lower=B[side+'LowerArm'],hand=B[side+'Hand'];
   shoulder.rotation.z=s*(.25*raise+.099*cold+.029*shiver-.059*load+.025*breath);
@@ -79,18 +82,18 @@ function sampleBody(t,neutral,seated,key=$('take').value){
   const wrist=B.LeftHand;
   root.updateMatrixWorld(true);
   const current=root.worldToLocal(wrist.getWorldPosition(V()));
-  const target=floor.clone().add(V(0,.559,-.018));
-  current.x+=held*(1-bend)*(.335-current.x);
+  const target=floor.clone().add(rig.study?V(.047,.562,-.016):V(0,.559,-.018));
+  current.x+=held*(1-bend)*((rig.study?.374:.335)-current.x);
   current.y+=.008*held*(1-bend);
   const upper=B.LeftUpperArm,lower=B.LeftLowerArm;
   const before=[upper,lower,wrist].map(b=>b.quaternion.clone());
   rig.solve('LeftUpperArm','LeftLowerArm','LeftHand',current.lerp(target,bend),V(.35,0,-1),
-   wrist.getWorldQuaternion(new T.Quaternion()).slerp(new T.Quaternion(),bend));
+   wrist.getWorldQuaternion(new T.Quaternion()).slerp(new T.Quaternion(),rig.study?Math.max(held,bend):bend));
   const influence=Math.max(held,ease(bend,0,.55));
   [upper,lower,wrist].forEach((bone,i)=>bone.quaternion.slerp(before[i],1-influence))
  }
  root.updateMatrixWorld(true);
- const grip=root.worldToLocal(B.LeftGrip.getWorldPosition(V()));
+ const grip=root.worldToLocal(rig.study?B.LeftHand.localToWorld(V(-.047,-.069,.016)):B.LeftGrip.getWorldPosition(V()));
  bag.rotation.set(.065*gait*Math.sin(tau*phase-.6),1.47,.022*gait*shift);
  bag.position.copy(floor).lerp(grip.sub(V(0,.493,0).applyQuaternion(bag.quaternion)),held);
  bag.position.y=Math.max(0,bag.position.y);
@@ -118,7 +121,7 @@ function dance(key,cycle){
   const lift=Math.max(0,Math.sin(q))**2;
   const yaw=twist?.52*Math.sin(groove+.25):swim?.14*s:.52*s*Math.cos(2*q-.25);
   const sole=new T.Quaternion().setFromEuler(new T.Euler((swim?.26:.17)*lift,yaw,0,'YXZ'));
-  const pivot=V(0,-.082,.145);
+  const pivot=V(0,-.082,rig.study?oxfordRoll[1]:flatRoll[1]);
   const target=V(s*(swim?.175:.137),.082,.01+s*.057);
   target.add(pivot).sub(pivot.applyQuaternion(sole));
   if(!twist&&!swim){

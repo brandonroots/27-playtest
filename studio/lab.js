@@ -93,6 +93,7 @@ function updateLab(time,board){
    a.root.updateMatrixWorld(true);
    if(!reset&&dt<1e-6)continue;
    const step=reset?1/90:dt/n;
+   if(a.id==='engineer'&&typeof followHair==='function')followHair(a,step,reset||board,i===0);
    if(a.fabric)a.fabric.step(step,reset,track.colliders||[],gait);
    else{
     if(lab.seated)a.seated.step(step,reset,track.colliders||[]);
@@ -103,6 +104,7 @@ function updateLab(time,board){
  }
  lab.last=time;lab.board=board;
  for(const a of actors){
+  if(typeof poseDigits==="function")poseDigits(a,key,time/duration(),board);
   a.helper.visible=$('bones').checked;
   if(a.fabric){
    a.guides.visible=$('cloth').checked;
@@ -121,7 +123,10 @@ function updateLab(time,board){
 function studyShot(time,cam,orbit,model='original'){
  const id=$('person').value,board=cam===4,key=board?'rest':$('take').value;
  const legacy=id==='traveler'&&!board&&key in takes&&(cam<=4||key==='story');
- if(lab&&(legacy||lab.id!==id||lab.key!==key))clearLab();
+ // The frame bag is built once per take. Rebind it to the selected
+ // hand socket even if the model changes halfway through a stride.
+ const bagChanged=lab&&id==='mother'&&key==='bag'&&!!lab.actors[0].rig.study!==(model!=='original');
+ if(lab&&(legacy||lab.id!==id||lab.key!==key||bagChanged))clearLab();
  if(typeof dressAtelier==='function')dressAtelier(fit(id),model,!board&&(key==='sit'||key in vehicleClips));
  if(legacy){shot(time,cam>5?3:cam,orbit);return}
  if(!lab){
@@ -143,7 +148,9 @@ function studyShot(time,cam,orbit,model='original'){
  if(stride)floorMarks.forEach((mark,i)=>{
   mark.visible=true;mark.position.z=(i-5-time/duration())*stride
  });
- const flat=board||cam===2||cam>=6&&cam<=8;
+ const footwear=cam===10,flat=board||cam===2||cam>=6&&cam<=8||footwear;
+ // In the close-up let the individual contact shadows carry the weight.
+ for(const member of lab.actors)member.shadow.material.opacity=footwear?.32:.85;
  platform.visible=!flat&&!car&&!track.interior;
  scene.background=flat?profileBackdrop:new T.Color(car?0x444e4b:0x53605e);
  scene.fog=flat?null:fog;
@@ -153,14 +160,27 @@ function studyShot(time,cam,orbit,model='original'){
  lighting.warm.value.set(...(l===1||l===3?[.61,.79,1]:[1,.76,.47]));
  const aspect=camera.aspect/(board?4:1),h=a.height,base=a.root.position;
  if(flat){
-  const r=Math.max(h*.57,(id==='child'?.34:.52)/aspect),w=r*aspect;
-  const crop=board?.59:w/r;
-  profileBackdrop.repeat.set(crop,1);profileBackdrop.offset.set((1-crop)/2,0);
+  // Keep the floor steady through heel strike. Follow the ankle midpoint
+  // only when the feet leave their normal mark at a chair or in the cab.
+  const k=h/1.82,focus=V(base.x,h*.51,base.z);
+  let r=Math.max(h*.57,(id==='child'?.34:.52)/aspect);
+  if(footwear){
+   const still=['rest','wait','cold','hail'].includes(key);
+   r=k*Math.max(.22,(still?.36:.60)/aspect);
+   focus.set(base.x,.13*k,base.z+(still?.03*k:0));
+   if(car||['sit','sip','read'].includes(key)){
+    const {LeftFoot,RightFoot}=a.rig.bones;
+    LeftFoot.getWorldPosition(focus).lerp(RightFoot.getWorldPosition(V()),.5);
+    focus.y+=.04*k
+   }
+  }
+  const w=r*aspect;
+  const height=footwear?.45:1,crop=board?.59:aspect*height;
+  profileBackdrop.repeat.set(crop,height);profileBackdrop.offset.set((1-crop)/2,footwear?.12:0);
   Object.assign(elevation,{left:-w,right:w,top:r,bottom:-r});
-  const angle=orbit+({2:Math.PI/2,7:Math.PI,8:.72}[cam]||0);
-  const y=h*.51;
-  elevation.position.set(8*Math.sin(angle)+base.x,y,8*Math.cos(angle)+base.z);
-  elevation.lookAt(base.x,y,base.z);frameCamera(elevation);elevation.updateProjectionMatrix();
+  const angle=orbit+({2:Math.PI/2,7:Math.PI,8:.72,10:.78}[cam]||0);
+  elevation.position.set(8*Math.sin(angle),footwear?1.6:0,8*Math.cos(angle)).add(focus);
+  elevation.lookAt(focus);frameCamera(elevation);elevation.updateProjectionMatrix();
   if(board){
    // Match the single warm pool on the left of the concept sheets.
    lighting.fill.value*=1.16;

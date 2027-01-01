@@ -152,6 +152,24 @@ function tailoring(){
    base+=warm*edge*(litEdge*.045+.075*pow(grazing,.65)*smoothstep(-.05,.7,dot(normal,L)));
    base+=vec3(.029*grain+.012*nap);
   #endif
+  #ifdef PATENT_LEATHER
+   // A long, diffuse window and a smaller lamp in the varnish. Reflections
+   // move with the viewpoint and stop at the matte edge of the welt.
+   vec3 R=reflect(-E,N);
+   float varnish=smoothstep(.37,.71,gloss);
+   float patent=smoothstep(.64,.94,gloss);
+   float arc=R.y-.39-.135*R.x;
+   float band=exp(-mix(70.,315.,patent)*arc*arc)*(.28+.72*abs(R.x));
+   float window=pow(max(0.,dot(R,normalize(vec3(-.38,.78,-.49)))),18.);
+   float lamp=pow(max(0.,dot(R,normalize(vec3(.52,.62,.58)))),mix(30.,84.,patent));
+   float soft=pow(max(0.,dot(R,normalize(vec3(-.44,.82,.37)))),9.);
+   vec3 black=pigment*(.76+.17*light)*fill+vec3(.008*grain);
+   float reflection=.56+.44*patent;
+   black+=edge*reflection*(warm*(.226*band+.54*lamp+.095*soft+.09*litEdge)
+         +vec3(.76,.83,.89)*(.20*window+.045*max(R.y,0.))*(.65+.7*contour));
+   // Neutral leather under every lighting preset, including matte soles and laces.
+   base=vec3(dot(mix(base,black,varnish),vec3(.2126,.7152,.0722)));
+  #endif
   #ifdef DOUBLE_SIDED
    if(!gl_FrontFacing)base*=.49;
   #endif

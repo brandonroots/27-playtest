@@ -138,7 +138,8 @@ function selectTake(keep){
  $('time').max=duration();
  $('cam').options[0].disabled=study();
  for(const option of [...$('cam').options].slice(6))option.disabled=!study();
- $('cam').selectedIndex=study()?(standard&&key!=='approach'&&key!=='sit'?3:9):0;
+ if(!study())$('cam').selectedIndex=0;
+ else if(seq()!==10)$('cam').selectedIndex=standard&&key!=='approach'&&key!=='sit'?3:9;
  if(keep){t=duration()*keep.phase;if(!$('cam').options[keep.view].disabled)$('cam').selectedIndex=keep.view}
  $('beats').style.display=study()?'none':'flex';
  $('modes').hidden=study();
@@ -185,7 +186,7 @@ let drag;
 $('screen').onpointerdown=e=>{if(seq()>0&&![4,5].includes(seq())){drag=e;e.target.setPointerCapture(e.pointerId)}};
 $('screen').onpointermove=e=>{
  if(!drag)return;
- const k=200/($('zoom').value*stage.clientHeight);
+ const k=(seq()===10?elevation.top:1)*200/($('zoom').value*stage.clientHeight);
  if(e.shiftKey){panX+=(drag.clientX-e.clientX)*k;panY+=(e.clientY-drag.clientY)*k}
  else orbit+=(drag.clientX-e.clientX)*.009;
  drag=e;draw()

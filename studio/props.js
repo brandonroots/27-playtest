@@ -9,8 +9,16 @@ function mug(a,x,y,z,paper=false){
  ring(.059,.043,.002,0x201612);
  return o
 }
+// A shallow parcel with the ribbon tied flat for the tailored coat.
+function setParcelCut(parcel,study){
+ parcel.scale.z=study?.565:1;
+ for(const loop of parcel.children)if(loop.name==='Gift bow'){
+  loop.rotation.x=study?1.38:0;
+  loop.position.y=study?.222:.239
+ }
+}
 // Small practical sets and hard props, built once per take in mannequin space.
-function makeProps(g,key){
+function makeProps(g,key,seat=.461,tailoredBag=false){
  const p={},dark=0x292928,cream=0xb2a384,gold=0x846c48,brass=0x786747;
  const lamp=new T.DirectionalLight(0xffe1b0,2);
  lamp.position.set(-2,4,1);
@@ -70,19 +78,36 @@ function makeProps(g,key){
   }
  }
  if(seated||key==='sit'){
-  block(g,0,.424,-.354,.49,.073,.401,0x48362c);
+  block(g,0,seat-.037,-.354,.49,.073,.401,0x48362c);
   for(const s of [-1,1]){
    block(g,s*.19,.467,-.532,.037,.934,.04,steel);
-   block(g,s*.19,.222,-.189,.037,.441,.04,steel)
+   block(g,s*.19,(seat-.032)/2,-.189,.037,seat-.032,.04,steel)
   }
   block(g,0,.816,-.544,.451,.235,.041,0x473427)
  }
  if(key==='bag'){
   const o=p.bag=group(g);
+  if(tailoredBag){
+   // A tapered frame bag. The bail is centred at the grip socket.
+   const shell=new T.CylinderGeometry(1,1,1,32);
+   const v=shell.attributes.position;
+   for(let i=0;i<v.count;i++){
+    const taper=1-.23*(v.getY(i)+.5);
+    const square=x=>Math.sign(x)*Math.pow(Math.abs(x),.38);
+    v.setXYZ(i,.074*taper*square(v.getX(i)),.153*v.getY(i)-.157,.127*taper*square(v.getZ(i)))
+   }
+   shell.computeVertexNormals();mesh(o,shell,mat(0x3e352b));
+   block(o,0,-.081,0,.119,.007,.195,gold);
+   const bail=new T.CatmullRomCurve3([V(0,-.082,-.074),V(0,-.016,-.057),
+    V(0,0,-.039),V(0,0,.039),V(0,-.016,.057),V(0,-.082,.074)]);
+   mesh(o,new T.TubeGeometry(bail,36,.007,8,false),mat(0x665940));
+   block(o,0,-.077,0,.022,.012,.034,gold)
+  }else{
   block(o,0,-.176,0,.117,.19,.26,0x32281f);
   block(o,0,-.086,0,.119,.012,.254,gold);
   block(o,0,0,0,.013,.015,.118,dark);
   for(const s of [-1,1])block(o,0,-.04,.055*s,.013,.085,.014,dark)
+  }
  }
  if(['coffees','offer','passCup'].includes(key)){
   p.cups={};
@@ -90,12 +115,14 @@ function makeProps(g,key){
  }
  if(['parcel','adjust'].includes(key)){
   const o=p.parcel=group(g);
-  block(o,0,0,0,.568,.435,.28,0x403933);
+  o.name='Parcel';
+  block(o,0,0,0,.568,.435,.28,0x403933).name='Wrapping';
   block(o,0,0,0,.023,.44,.285,cream);
   block(o,0,.036,0,.574,.021,.286,cream);
   for(const s of [-1,1]){
    const loop=mesh(o,new T.TorusGeometry(.042,.006,6,24),mat(gold),s*.039,.239,0);
-   loop.scale.y=.36;loop.rotation.z=.38*s
+   loop.scale.y=.36;loop.rotation.z=.38*s;
+   loop.name='Gift bow'
   }
  }
  if(['serve','pour'].includes(key)){
@@ -105,8 +132,8 @@ function makeProps(g,key){
   tin(pot,0,.088,0,.047,.024,brass,.094);
   tin(pot,0,.112,0,.022,.029,dark);
   tin(pot,.103,.061,0,.019,.126,brass,.032).rotation.z=-.74;
-  for(const s of [-1,1])block(pot,-.112,.01+s*.061,0,.068,.016,.022,dark);
-  block(pot,-.142,.01,0,.02,.14,.024,dark);
+  for(const s of [-1,1])block(pot,-.12,.01+s*.061,0,.084,.016,.022,dark);
+  block(pot,-.156,.01,0,.02,.14,.024,dark);
   if(key==='pour'){
    const cup=mug(g,.044,.994,.4);
    tin(g,.044,.94,.4,.076,.005,0x726452);

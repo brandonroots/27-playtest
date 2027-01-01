@@ -104,8 +104,10 @@ function makeVehicle(stage,actor,key){
   }
   box(p,-s*.18,1.39,back?-.4:-.848,.036,.024,back?.78:.694,body)
  }
+ let bench;
  for(const z of [-.78,.048]){
-  shape(shell,z,[[.33,1.62,.446,0],[.402,1.657,.499,0],[.438,1.629,.467,0]],seat);
+  const pad=shape(shell,z,[[.33,1.62,.446,0],[.402,1.657,.499,0],[.438,1.629,.467,0]],seat);
+  if(rear===(z<0))bench=pad;
   const back=group(shell,0,.401,z-.215);back.rotation.x=-.143;
   box(back,0,.268,0,1.609,.553,.112,seat);
   for(let j=-9;j<=9;j++)box(back,j*.081,.286,.057,.004,.451,.005,lining)
@@ -221,9 +223,9 @@ function makeVehicle(stage,actor,key){
   rig.solve(side+'UpperArm',side+'LowerArm',side+'Hand',pos,V(s*.63,-.91,-.48),rotation);
   targets[side]=goal
  }
- function foot(s,goal,yaw=0){
+ function foot(s,goal,yaw=0,knee=null){
   const side=s>0?'Left':'Right';
-  rig.solve(side+'UpperLeg',side+'LowerLeg',side+'Foot',root.worldToLocal(goal.clone()),V((rig.study?.025:.12)*s,.04,1),Q(0,yaw,0))
+  rig.solve(side+'UpperLeg',side+'LowerLeg',side+'Foot',root.worldToLocal(goal.clone()),knee||V((rig.study?.025:.12)*s,.04,1),Q(0,yaw,0))
  }
  function place(x,y,z,yaw,lean,look,nod){
   root.position.set(x,y-rig.rest.Hips.y,z);
@@ -233,6 +235,10 @@ function makeVehicle(stage,actor,key){
  }
  const coffees=boarding&&id==='engineer'?[mug(stage,0,0,0,true),mug(stage,0,0,0,true)]:null;
  const seatedZ=rear?-.775:.026;
+ // Actor space moves with the pelvis during boarding. Enable the seat
+ // plane only after the passenger is above the cushion.
+ const cushion=new T.Box3(),colliders=[];
+ cushion.cushion=true;
  function sample(time){
   const t=key==='exit'||key==='batteryInstall'?vehicleClips[key].duration-time:time;
   const e=(a,b)=>ease(t,a,b),pulse=(a,b,c,d)=>e(a,b)-e(c,d);
@@ -257,7 +263,11 @@ function makeVehicle(stage,actor,key){
     cell.position.set(-.535-.182*lower,.945+.392*up-.466*lower,1.99+.365*out+.427*back+.018*Math.sin(9*t)*lower);
     cell.rotation.x=.088*lower*Math.sin(7.7*t);
     hand(1,cell.position,e(.27,1.39),-.27);
-    hand(-1,V(x+.337,1.017+.168*up,2.349+.24*up),pulse(.3,1.32,2.25,3.32),-.45)
+    // Brace against the near lip of the engine bay. Pull back only
+    // after straightening so the free wrist never passes under the
+    // shoulder and flips the elbow through the back of the coat.
+    const brace=rig.study?V(x+.31,.972+.04*up,1.93+.108*up):V(x+.337,1.017+.168*up,2.349+.24*up);
+    hand(-1,brace,pulse(.3,1.32,2.25,3.32),-.45)
    }
    return
   }
@@ -291,11 +301,39 @@ function makeVehicle(stage,actor,key){
    const w=s>0?e(3.73,4.86):e(2.98,4.08);
    const ground=V(1.286+.299*u,.082*k,start-.412*u+.4*e(1.47,1.985)).lerp(V(1.16,.082*k,seatedZ-.125*s),v);
    const target=V(.435+s*.122,.244+.082*k+(1-k)*.35,seatedZ+(rig.study?.502:rear?.342:.609)*k);
+   const fitted=boarding&&rig.study&&(id==='patron'||id==='matron');
+   if(fitted)target.z+=.136*k;
    if(boarding){
     ground.lerp(target,w);
     ground.y+=.065*Math.sin(Math.PI*u)+.082*Math.sin(Math.PI*v)+(rig.study?.125:.241)*Math.sin(Math.PI*w)
    }
-   foot(s,boarding?ground:target)
+   let pole=null;
+   if(fitted){
+    // Take the trailing foot around the seat, keeping the knee over
+    // its own side of the lap as the hips turn through the doorway.
+    const arc=Math.sin(Math.PI*w);
+    const reach=(s>0?.131:.042)*arc;
+    ground.x+=Math.sin(yaw)*reach;
+    ground.z+=Math.cos(yaw)*reach;
+    ground.y-=.064*arc;
+    const ankle=root.worldToLocal(ground.clone());
+    const dx=ankle.x-rig.rest[(s>0?'Left':'Right')+'UpperLeg'].x;
+    const align=e(3.8,4.2);
+    pole=V(.025*s+align*(.050*s+.65*dx),.04,1)
+   }
+   foot(s,boarding?ground:target,0,pole)
+  }
+  colliders.length=0;
+  // Compress the upholstered bench as weight transfers. A horizontal
+  // actor-space proxy only fits once both knees have cleared the sill.
+  const load=rig.study?ease(turn,.64,1):0;
+  const compression=Math.max(0,.54-seatHeight(actor)-.108)*k*load;
+  bench.scale.y=1-compression/.438;
+  if(load>.98){
+   const y=.438-compression-root.position.y;
+   cushion.min.set(-.45,y-.11,-.24);
+   cushion.max.set(.45,y,.24);
+   colliders.push(cushion)
   }
   const steering=.49*Math.sin(Math.PI*t/3)-.18*Math.sin(2*Math.PI*t/3);
   wheel.rotation.z=key==='steer'?steering:0;
@@ -306,7 +344,7 @@ function makeVehicle(stage,actor,key){
    const lap=s=>root.localToWorld(V(.154*s,1.045*k,.27*k));
    hand(1,lap(1).lerp(outer,grab).lerp(inner,pull),Math.max(grab,pull,sit),-.56);
    const carry=caseCarry?e(2.15,3.69):sit;
-   hand(-1,lap(-1).add(V(0,caseCarry?.25:0,.03)),carry,-1.09);
+   hand(-1,lap(-1).add(V(0,caseCarry?.25:0,.03)),carry,caseCarry&&rig.study?-.08:-1.09);
    if(coffees){
     // The free hand takes both cups while the other works the latch.
     const occupied=Math.max(pulse(0,.22,1.7,2.09),pulse(4.34,4.65,5.97,6.4));
@@ -322,7 +360,9 @@ function makeVehicle(stage,actor,key){
      .lerp(base.addScaledVector(across,.056),ease(occupied,.76,1))
    }
    if(caseCarry){
-    B.RightGrip.getWorldPosition(luggage.position);luggage.rotation.y=yaw+Math.PI/2*turn
+    B.RightGrip.getWorldPosition(luggage.position);
+    luggage.rotation.y=rig.study?yaw:yaw+Math.PI/2*turn;
+    if(rig.study)luggage.position.add(V(.043,-.009,0).multiplyScalar(k).applyQuaternion(root.quaternion))
    }
   }else{
    flap.rotation.x=key==='glovebox'?-1.43*e(.94,1.63):0;
@@ -340,7 +380,7 @@ function makeVehicle(stage,actor,key){
  function cutaway(on){
   roof.visible=near.visible=door.visible=!on;far.visible=!(on&&key==='glovebox')
  }
- return {sample,cutaway,targets,
+ return {sample,cutaway,targets,colliders,caseCarry,
   eye:service?[-3.66,2.654,4.989]:boarding?[4.99,2.16,-1.438+seatedZ]:key==='glovebox'?[-1.475,1.635,-.11]:[2.99,1.398,-.134],
   at:service?[-.35,.967,2.426]:boarding?[.867,.893,seatedZ]:[.18,.952,.247]}
 }

@@ -28,13 +28,13 @@ function standAtEase(a,board){
 // Stride, half-track and weight shift in pattern metres, hip rotation,
 // heel and toe pivots in mm, and relative arm swing.
 const steps={
- engineer:[1.15,.068,.024,.089,-123,148,.80],present:[.94,.077,.033,.068,-159,137,.65],
- mother:[.99,.056,.028,.084,-68,101,.83],child:[.973,.068,.036,.123,-128,176,1.38],
- nurse:[1.1,.062,.023,.078,-142,130,.73],driver:[1.06,.061,.027,.083,-96,198,.85],
- physicist:[1.04,.063,.025,.089,-95,133,.8],watchman:[1.16,.065,.026,.087,-63,166,.86],
- reader:[1.09,.064,.021,.083,-125,165,.69],patron:[.88,.074,.035,.066,-90,195,.58],
- matron:[.92,.055,.029,.075,-68,101,.68],guest:[1.19,.065,.024,.099,-122,155,.98],
- socialite:[.89,.051,.032,.104,-68,101,.72]
+ engineer:[1.15,.068,.024,.089,-113,132,.80],present:[.94,.077,.033,.068,-121,127,.65],
+ mother:[.99,.056,.028,.084,-61,103,.83],child:[.973,.068,.036,.123,-113,155,1.38],
+ nurse:[1.1,.062,.023,.078,-109,115,.73],driver:[1.06,.061,.027,.083,-103,160,.85],
+ physicist:[1.04,.063,.025,.089,-79,117,.8],watchman:[1.16,.065,.026,.087,-89,145,.86],
+ reader:[1.09,.064,.021,.083,-103,132,.69],patron:[.88,.074,.035,.066,-72,153,.58],
+ matron:[.92,.055,.029,.075,-79,85,.68],guest:[1.19,.065,.024,.099,-104,118,.98],
+ socialite:[.89,.051,.032,.104,-58,94,.72]
 };
 function heelStride(a,key){
  if(steps[a.id]&&a.rig.study)return steps[a.id][0]*a.height/1.82*(key==='brisk'?1.1:key==='approach'?.78:1);
@@ -151,12 +151,26 @@ function retarget(a,key,u){
 // Pose the grip socket, not the wrist. Targets and poles are in actor metres.
 function hold(a,s,target,amount=1,pitch=-.98,pole=V(.62*s,-.92,-.54)){
  const {bones:b,rest,solve}=a.rig,k=s>0?'Left':'Right';
- const q=new T.Quaternion().setFromEuler(new T.Euler(pitch,0,0));
+ const q=typeof pitch==="number"?new T.Quaternion().setFromEuler(new T.Euler(pitch,0,0)):pitch;
  const offset=rest[k+'Grip'].clone().sub(rest[k+'Hand']).applyQuaternion(q);
  const keys=['UpperArm','LowerArm','Hand'].map(j=>k+j);
  const old=keys.map(j=>b[j].quaternion.clone());
  solve(...keys,target.clone().sub(offset),pole,q);
  keys.forEach((j,i)=>b[j].quaternion.slerp(old[i],1-amount))
+}
+// Cup the front corners, with the two hand sockets turning with
+// the package. Its shallower depth keeps the paper clear of the chest.
+function supportParcel(a,parcel,k,{
+ height=-.155,stagger=0,depth=.026, // hand sockets relative to the parcel
+ spread=.85,elbow=0,pole=-.5,turn=0, // elbow poles in the actor frame
+ tilt=0,bias=0,cup=.12,offset=0 // wrist pitch and inward turn
+}={}){
+ for(const s of [-1,1]){
+  const wrist=new T.Euler(-1.46+tilt+s*bias,-s*(cup+s*offset),0,'YXZ');
+  const q=parcel.quaternion.clone().multiply(new T.Quaternion().setFromEuler(wrist));
+  const point=V(s*.324,height+s*stagger,depth).applyQuaternion(parcel.quaternion).add(parcel.position);
+  hold(a,s,point.multiplyScalar(k),1,q,V(spread*s+elbow,-1,pole+s*turn))
+ }
 }
 function socket(a,s){
  return a.rig.bones[s>0?'LeftGrip':'RightGrip'].getWorldPosition(V())
@@ -167,11 +181,17 @@ function foot(a,s,p,q=new T.Quaternion()){
  // Both offsets are relative to the ankle. Preserve swing height.
  if(a.rig.study&&a.id==='waitress'&&Math.abs(q.x)>1e-6){
   const heel=q.x<0,scale=a.height/1.82;
-  const delta=V(0,0,(heel?-.037:.139)-(heel?-.081:.145)*scale);
+  const delta=V(0,0,(heel?-.037:.139)-flatRoll[heel?0:1]*scale);
   p.z+=delta.z;
   p.sub(delta.applyQuaternion(q))
  }
  a.rig.solve(k+'UpperLeg',k+'LowerLeg',k+'Foot',p,V(.12*s,0,1),q)
+}
+// Clearance under the seated thigh varies with tailoring. Keep the
+// feet planted and reserve space for wool between leg and cushion.
+function seatHeight(a){
+ const radius=a.id==='traveler'?.133:legClearance(a.id);
+ return Math.min(.421,.502-radius)
 }
 function sitDown(a,f){
  const k=a.height/1.82,b=a.rig.bones;
@@ -180,7 +200,11 @@ function sitDown(a,f){
  b.Head.rotation.x-=.16*Math.sin(Math.PI*f);
  for(const s of [-1,1]){
   foot(a,s,V(s*.09,.082,-.034+.08*f).multiplyScalar(k));
-  hold(a,s,V(s*.126,.632,-.014).multiplyScalar(k),f)
+  // Turn the palm onto the thigh, clearing the gathered skirt or wool.
+  const y=.665+(a.id==='traveler'?.013:a.id==='child'?.018:0);
+  const palm=new T.Quaternion().setFromEuler(new T.Euler(-1.53,-s*.19,s*1.28,'ZYX'));
+  if(a.rig.study)hold(a,s,V(s*.126,y,-.014).multiplyScalar(k),f,palm);
+  else hold(a,s,V(s*.126,.632,-.014).multiplyScalar(k),f)
  }
 }
 function pivot(a,u){
@@ -208,7 +232,8 @@ function makeAction(stage,actors,key){
  const seated=['sip','read'].includes(key);
  const diner=['pour','wipe','read','sip'].includes(key),desk=['map','tape'].includes(key);
  const local=group(stage);local.scale.setScalar(k);
- const props=makeProps(local,key);
+ const props=makeProps(local,key,seatHeight(a),a.id==='mother'&&!!a.rig.study);
+ info.props=props;
  if(key==='passCup'){
   local.scale.setScalar(1);
   info.eye=[.17,1.52,2.89];info.at=[0,1.18,0];
@@ -217,7 +242,10 @@ function makeAction(stage,actors,key){
  // Keep loose hems outside furniture. The boxes live in each actor's frame.
  const solid=(min,max)=>info.colliders.push(new T.Box3(V(...min).multiplyScalar(k),V(...max).multiplyScalar(k)));
  if(seated||key==='sit'){
-  solid([-.246,.387,-.55],[.246,.46,-.154]);
+  const seat=seatHeight(a);
+  solid([-.246,seat-.074,-.555],[.246,seat,-.153]);
+  info.colliders[0].cushion=true;
+  info.colliders[0].chair=true;
   solid([-.23,.7,-.565],[.23,.93,-.524])
  }
  if(diner||desk){
@@ -260,7 +288,7 @@ function makeAction(stage,actors,key){
    for(const [name,j] of Object.entries(b))if(!name.includes('Leg'))j.quaternion.slerp(new T.Quaternion(),1-blend);
    b.Hips.position.lerp(a.rig.rest.Hips,1-blend);
    for(const s of [-1,1]){
-    const p=footfall((v+(s===1?0:.5))%1,.86);
+    const p=footfall((v+(s===1?0:.5))%1,.86,rig.study?oxfordRoll:flatRoll);
     foot(a,s,V(.067*s,.082,-.034).lerp(p.ankle.setX(s*.067),blend).multiplyScalar(k),p.rotation.slerp(new T.Quaternion(),1-blend))
    }
   }
@@ -274,7 +302,9 @@ function makeAction(stage,actors,key){
   if(key==='bag'){
    b.LeftUpperArm.rotation.z+=.16;
    b.LeftUpperArm.rotation.x*=.48;
-   move(props.bag,socket(a,1));props.bag.rotation.x=.15*Math.cos(r-.42)
+   move(props.bag,socket(a,1));
+   if(a.rig.study)props.bag.position.add(V(-.017,-.018,0));
+   props.bag.rotation.x=.15*Math.cos(r-.42)
   }
   if(key==='together'||key==='attend')return family(actors,key,u,f);
   if(key==='parcel'||key==='adjust'){
@@ -282,9 +312,18 @@ function makeAction(stage,actors,key){
    const parcel=props.parcel;
    b.Head.rotation.x+=lift*.23;
    b.Spine.rotation.x-=.09;
-   parcel.position.set(.026*w,1.151+.065*lift-.017*Math.cos(r*2),.324);
-   parcel.rotation.set(-.12+.065*w,.073*w,.085-.14*lift);
-   for(const s of [-1,1])hold(a,s,V(s*.306,-.131,.009).applyQuaternion(parcel.quaternion).add(parcel.position).multiplyScalar(k))
+   // Switching the model can reuse this take and its props.
+   setParcelCut(parcel,a.rig.study);
+   info.colliders[0].min.y=(a.rig.study?1.008:.91)*k;
+   if(a.rig.study){
+    parcel.position.set(.01*w,1.25+.047*lift-.009*Math.cos(r*2),.332);
+    parcel.rotation.set(-.18+.033*w,.024*w,.047-.102*lift);
+    supportParcel(a,parcel,k)
+   }else{
+    parcel.position.set(.026*w,1.151+.065*lift-.017*Math.cos(r*2),.324);
+    parcel.rotation.set(-.12+.065*w,.073*w,.085-.14*lift);
+    for(const s of [-1,1])hold(a,s,V(s*.306,-.131,.009).applyQuaternion(parcel.quaternion).add(parcel.position).multiplyScalar(k))
+   }
   }
   if(key==='coffees'||key==='offer'){
    const give=key==='offer'?f:0;
@@ -293,7 +332,8 @@ function makeAction(stage,actors,key){
    for(const s of [-1,1]){
     const hand=s===1?give:0;
     reach(s,s*(.166+.062*hand),1.177+.024*w*s+.11*hand,.324+.214*hand+.012*w);
-    move(props.cups[s],socket(a,s)).x-=s*.044
+    const cup=move(props.cups[s],socket(a,s));
+    if(a.rig.study)cup.add(V(-s*.089,0,.031));else cup.x-=s*.044
    }
   }
   if(key==='pour'||key==='serve'){
@@ -304,7 +344,10 @@ function makeAction(stage,actors,key){
    pot.rotation.z=tilt;
    const lip=V(.145,.105,0).applyQuaternion(pot.quaternion);
    pot.position.set(-.20+(.244-lip.x)*f,1.03+f*(.218-lip.y),.25+.15*f);
-   hold(a,-1,V(-.131,.025,0).applyQuaternion(pot.quaternion).add(pot.position).multiplyScalar(k));
+   // Keep the knuckles parallel to the handle as the spout tips.
+   const q=pot.quaternion.clone().multiply(new T.Quaternion().setFromEuler(new T.Euler(-1.5,0,0)));
+   if(!a.rig.study)hold(a,-1,V(-.145,.025,0).applyQuaternion(pot.quaternion).add(pot.position).multiplyScalar(k));
+   else hold(a,-1,V(-.204,.011,-.014).applyQuaternion(pot.quaternion).add(pot.position).multiplyScalar(k),1,q);
    if(key==='pour'){
     const start=lip.add(pot.position);
     props.stream.position.copy(start);props.stream.scale.y=Math.max(0,start.y-1.052);
@@ -329,8 +372,13 @@ function makeAction(stage,actors,key){
   }
   if(key==='search'){
    b.Chest.rotation.y=.4*w;b.Head.rotation.y=.42*Math.sin(r+.41);
-   reach(-1,-.26+.11*w,1.04+.11*Math.cos(2*r),.31);
-   move(props.torch,socket(a,-1));props.torch.rotation.set(.46+.16*Math.cos(2*r),.94*w,0,'YXZ')
+   // Keep the torch barrel across the knuckles through the sweep.
+   const torch=props.torch;
+   torch.rotation.set(.46+.16*Math.cos(2*r),.94*w,0,'YXZ');
+   const palm=V(-.26+.11*w,1.04+.11*Math.cos(2*r),.31);
+   hold(a,-1,palm.multiplyScalar(k),1,a.rig.study?torch.quaternion:undefined);
+   move(torch,socket(a,-1));
+   if(a.rig.study)torch.position.add(V(.071,-.023,0).applyQuaternion(torch.quaternion))
   }
   if(key==='watch'){
    b.Head.rotation.set(.51*look,.16*look,0);
@@ -342,13 +390,31 @@ function makeAction(stage,actors,key){
    b.Head.rotation.set(.25+.09*w,.14*Math.cos(r),0);
    ob.position.set(0,seated?.89:1.163+.18*f,seated?.18:.34);
    ob.rotation.set(-.4+.2*f,.21*w,seated?.055*w:.36*w);
-   for(const s of [-1,1])hold(a,s,V(s*(seated?.229:.167),-.037,0).applyQuaternion(ob.quaternion).add(ob.position).multiplyScalar(k))
+   const half=a.rig.study?(seated?.255:.188):(seated?.229:.167);
+   for(const s of [-1,1])hold(a,s,V(s*half,-.037,seated&&a.rig.study?-.044:0).applyQuaternion(ob.quaternion).add(ob.position).multiplyScalar(k),1,a.rig.study?-1.5:undefined)
   }
   if(key==='sip'||key==='toast'){
    const drink=key==='sip';
    b.Head.rotation.set(-.14*f,.12*look,0);
-   reach(1,.232-(drink?.182:.038)*f,(drink?.849:1.14)+(drink?.295:.327)*f,drink?.151-.161*f:.29+.13*f);
-   move(props.glass,socket(a,1)).x-=.045;props.glass.rotation.x=drink?-.48*f:0
+   if(drink&&a.id==='patron'&&a.rig.study){
+    // The Regular looks into the cup before lifting. Steer the near
+    // rim to his lower lip and turn the palm with the tilted cup.
+    const cup=props.glass;
+    const tilt=-.49*f;
+    cup.rotation.x=tilt;
+    const lip=b.Head.localToWorld(V(0,.003,.130).multiplyScalar(k));
+    const rim=V(0,.055,-.046).applyQuaternion(cup.quaternion);
+    const end=a.root.worldToLocal(lip).divideScalar(k).sub(rim);
+    cup.position.set(.143,.849,.226).lerp(end,f);
+    cup.position.z+=.21*f*(1-f);
+    const grip=V(.089,0,-.03).applyQuaternion(cup.quaternion).add(cup.position);
+    hold(a,1,grip.multiplyScalar(k),1,-1.51+tilt);
+    return
+   }
+   reach(1,.232-(drink?.182:.038)*f,(drink?.849:1.14)+(drink?.295:.327)*f,drink?(a.rig.study?.196-.13*f:.151-.161*f):.29+.13*f,1,a.rig.study?-1.51:undefined);
+   const glass=move(props.glass,socket(a,1));
+   if(a.rig.study)glass.add(drink?V(-.089,0,.03):V(-.017,0,.016));else glass.x-=.045;
+   props.glass.rotation.x=drink?-.48*f:0
   }
  }
  return info
@@ -390,6 +456,24 @@ function exchange(pair,props,u){
  }
  const send=V(-.243,1.137,.226).lerp(center,give-release);
  const receive=V(.24,1.12,.216).lerp(center,take-draw);
+ // In the study, the socket sits inside the palm. Offset the cup
+ // along the palm normal in each character's own frame. Use the same
+ // offset for both the reach and attachment through the transfer.
+ if(giver.rig.study&&receiver.rig.study){
+  const offset=(person,side)=>{
+   // The cup stays full size when it changes hands.
+   const k=person.height/1.82;
+   return V(-side*(.044+.045*k),0,.031*k).applyQuaternion(person.root.quaternion)
+  };
+  const left=offset(giver,1),right=offset(giver,-1),catcher=offset(receiver,-1);
+  hold(giver,1,V(.145,1.164,.284));
+  hold(giver,-1,giver.root.worldToLocal(send.sub(right)));
+  hold(receiver,-1,receiver.root.worldToLocal(receive.sub(catcher)),take);
+  props.cups[1].position.copy(socket(giver,1)).add(left);
+  props.cups[-1].position.copy(socket(giver,-1)).add(right)
+   .lerp(socket(receiver,-1).add(catcher),ease(u,.47,.56));
+  return
+ }
  hold(giver,1,V(.145,1.164,.284));
  hold(giver,-1,giver.root.worldToLocal(send.add(V(-.047,.018,0))));
  hold(receiver,-1,receiver.root.worldToLocal(receive.add(V(.047,-.018,0))),take);
