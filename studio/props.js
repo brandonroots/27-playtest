@@ -18,11 +18,11 @@ function setParcelCut(parcel,study){
  }
 }
 // Small practical sets and hard props, built once per take in mannequin space.
-function makeProps(g,key,seat=.461,tailoredBag=false){
- const p={},dark=0x292928,cream=0xb2a384,gold=0x846c48,brass=0x786747;
+function makeProps(g,key,seat=.461,tailoredBag=false,inCity=false){
+ const p={},steel=0x222928,dark=0x292928,cream=0xb2a384,gold=0x846c48,brass=0x786747;
  const lamp=new T.DirectionalLight(0xffe1b0,2);
  lamp.position.set(-2,4,1);
- g.add(lamp,new T.HemisphereLight(0xf1ede1,0x716449,1.35));
+ if(!inCity)g.add(lamp,new T.HemisphereLight(0xf1ede1,0x716449,1.35));
  const mat=color=>new T.MeshStandardMaterial({color,roughness:.65});
  function block(a,x,y,z,w,h,d,c){return box(a,x,y,z,w,h,d,mat(c))}
  function tin(a,x,y,z,r,h,c,r2=r){
@@ -39,7 +39,7 @@ function makeProps(g,key,seat=.461,tailoredBag=false){
   return o
  }
  const seated=['read','sip'].includes(key),diner=seated||['pour','wipe'].includes(key);
- if(diner||['map','tape'].includes(key)){
+ if(!inCity&&(diner||['map','tape'].includes(key))){
   block(g,0,-.06,0,14,.12,12,0x393b34);
   block(g,0,1.5,-1.65,14,4,.14,diner?0x43423b:0x353932);
   for(let i=-5;i<=5;i++){
@@ -77,7 +77,7 @@ function makeProps(g,key,seat=.461,tailoredBag=false){
    }
   }
  }
- if(seated||key==='sit'){
+ if(!inCity&&(seated||key==='sit')){
   block(g,0,seat-.037,-.354,.49,.073,.401,0x48362c);
   for(const s of [-1,1]){
    block(g,s*.19,.467,-.532,.037,.934,.04,steel);
@@ -135,11 +135,11 @@ function makeProps(g,key,seat=.461,tailoredBag=false){
   for(const s of [-1,1])block(pot,-.12,.01+s*.061,0,.084,.016,.022,dark);
   block(pot,-.156,.01,0,.02,.14,.024,dark);
   if(key==='pour'){
-   const cup=mug(g,.044,.994,.4);
-   tin(g,.044,.94,.4,.076,.005,0x726452);
-   cup.children.at(-1).visible=false;
-   p.liquid=tin(g,.044,1.022,.4,.044,.004,0x351e11);
-   p.steam=Array.from({length:6},()=>glow(g,0,0,0,.06,.06,.04,0xe2e4db));
+   const cup=inCity?null:mug(g,.044,.994,.4);
+   if(!inCity)tin(g,.044,.94,.4,.076,.005,0x726452);
+   if(cup)cup.children.at(-1).visible=false;
+   p.liquid=inCity?new T.Group():tin(g,.044,1.022,.4,.044,.004,0x351e11);
+   p.steam=inCity?[]:Array.from({length:6},()=>glow(g,0,0,0,.06,.06,.04,0xe2e4db));
    p.stream=tin(g,0,0,0,.004,1,0x371b0f);p.stream.geometry.translate(0,-.5,0)
   }
  }

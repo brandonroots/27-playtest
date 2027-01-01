@@ -63,7 +63,7 @@ function curbSurvey(node){
 
 // One coordinate system, in metres. Large silhouettes stay resident. Street
 // furniture, masonry, vehicles and window lights share the Heights batches.
-function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principal,shader,ground,shape,branch,emit,lit,lamps,dots,stacks,beacons,rand}){
+function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principal,company,shader,ground,shape,branch,emit,lit,lamps,dots,stacks,beacons,rand}){
  const {roads,places}=town,iron=0x111719,brick=0x252324,snow=0x465052;
  const pi=Math.PI;
  function beam(a,b,w,color=iron){
@@ -1068,7 +1068,8 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
    box(11,1,3.83,7,.25,6,iron);
    box(11,-.37,2.06,4.78,1.72,.11,lit(32),'window');
    for(const j of [10,12])box(j,-1.67,2,.09,2,.13,iron);
-   person(x+11.36,y+.25,facade-side*.94,1.91,112,true,2.87);
+   if(company&&name==='Freight Yard')company.place('watchman','signal',x+11.36,y+.25,facade-side*.94,2.87,1.91);
+   else person(x+11.36,y+.25,facade-side*.94,1.91,112,true,2.87);
    emit(x+11,y+2.06,facade-1.7,0,-1,4.78,1.72,3);
    for(let i=-8;i<=8;i++)box(i*.76,-.14,4.09,.08,.09,.12,lit(60))
   }else{
@@ -1187,7 +1188,13 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
    plaster.position.set(x,y+2.2,facade+2.46);scene.add(plaster);
    // Keep the two profiles clear of the uprights in the broadside study.
    for(const [u,h,angle,style] of [[8.12,2.01,-1.95,2],[4.16,2.01,2.06,3]]){
-    person(x+u,y+.405,facade+1.18,h,style,true,angle,false,'counter');
+    if(company){
+     // Work back from the cushion surface to the seated rig's floor.
+     const id=style===2?'reader':'patron',offset=.30*h/1.82;
+     const floor=y+1.285-seatHeight({id})*h/1.82;
+     company.place(id,style===2?'read':'sip',x+u+offset*Math.sin(angle),floor,
+      facade+1.18+offset*Math.cos(angle),angle,h)
+    }else person(x+u,y+.405,facade+1.18,h,style,true,angle,false,'counter');
     box(u,1.18,.92,.09,.82,.09,iron,'tank');
     box(u,1.18,1.23,.52,.11,.52,0x482920,'tank')
    }
@@ -1285,6 +1292,14 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
    principal('Mother',x-6,y,facade-side*2.23,1.81,Math.PI/2,display);
    principal('Child',x-6.96,y,facade-side*2.36,1.16,Math.PI/2,display);
    principal('Present',x+4,y,facade-side*1.41,1.74,Math.PI/2,[x+5,y+3.3,facade+.45])
+  }
+  if(company){
+   if(name==='Memorial Hospital')company.place('nurse','watch',x+2,y+.05,facade-side*2.5,.62,1.69);
+   if(name==='Belmont Hotel')company.place('matron','wait',x-3,y+.05,facade-side*2.4,-.58,1.67);
+   if(name==='Laurel House'){
+    company.place('guest','toast',x+1.16,y+.36,facade+side*.73,1.24,1.85);
+    company.place('socialite','toast',x+2.54,y+.36,facade+side*.83,-1.27,1.72)
+   }
   }
   if(name==='Hale’s'||name==='Laurel House'){
    for(let k=0;k<4;k++)box(4.48,.96,1.15+.49*k,2.38-.421*k,1.52-.12*k,1.42-.22*k,iron,'fir');
@@ -1654,7 +1669,7 @@ function principalFigure(T,scene,shader,U,tailor,ink,role,x,y,z,height,yaw,lamp)
   try{renderer.render(root,key);shadow.value=1}
   finally{root.overrideMaterial=null;renderer.setRenderTarget(null)}
  }
- return {role,root,pose:actor.pose,prepare(renderer,view){if(this.absent)root.visible=false;else prepare(renderer,view)}}
+ return {role,root,pose:actor.pose,prepare(renderer,view){if(this.absent)root.visible=false;else if(this.performer?.live)root.visible=true;else prepare(renderer,view)}}
 }
 
 // Plates 02–06. Rows are [height, width, depth, forward, lateral] in the

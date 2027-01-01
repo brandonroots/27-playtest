@@ -84,21 +84,52 @@ const steps={
  socialite:[.89,.051,.032,.104,-58,94,.72]
 };
 function heelStride(a,key){
- if(steps[a.id]&&a.rig.study)return steps[a.id][0]*a.height/1.82*(key==='brisk'?1.1:key==='approach'?.78:1);
+ if(a.id==='traveler')return 1.15;
+ if(steps[a.id]&&(a.rig.study||key==='walk'&&rhythms[a.id]))return steps[a.id][0]*a.height/1.82*(key==='brisk'?1.1:key==='approach'?.78:1);
  return ({walk:1,brisk:1.12,serve:.91,approach:.80}[key]||0)*(a.rig.study?1:.89)
 }
-function heelWalk(a,key,u,blend=1){
+// Keep the shoe targets on a continuous strip of floor. Two strides
+// arrive, the station beat plays once, then two strides lead into the loop.
+// During braking and push-off integrate a linear ramp in floor speed.
+function crossing(id,t){
+ const {cycle,gather}=rhythms[id],arrive=2*cycle,leave=arrive+8+gather;
+ const wait=Math.max(0,Math.min(8,t-arrive));
+ const v=t<arrive?t/cycle:2+Math.max(0,t-leave)/cycle;
+ const d=v-2,ramp=Math.min(.62,Math.abs(d));
+ const travel=1.69+Math.sign(d)*(ramp*ramp/1.24+Math.abs(d)-ramp);
+ const drive=1-ease(t,arrive-.53*cycle,arrive+.19)+ease(t,leave-gather,leave+.54*cycle);
+ return {v,wait,travel,drive,prepare:ease(t,leave-gather,leave)-ease(t,leave,leave+.29*cycle)}
+}
+function crossStation(a,t){
+ const path=crossing(a.id,t),b=a.rig.bones;
+ // Capture the actual waiting carriage, including head and shoulder lag.
+ retarget(a,'wait',path.wait/8,a.id);
+ if(carriage[a.id])standAtEase(a,false);
+ if(!path.drive)return;
+ path.hip=b.Hips.position.clone();
+ path.pose=Object.fromEntries(Object.entries(b).map(([name,j])=>[name,j.quaternion.clone()]));
+ a.rig.reset();
+ heelWalk(a,'walk',path.v%1,1,path,true)
+}
+function crossingPlant(n){
+ // The last two steps close to one mark. The first step away is shorter.
+ return n<1.5?n+.277:n<=2?1.69:n+.277-.62
+}
+function heelWalk(a,key,u,blend=1,path=null,solo=false){
  const {bones:b,rest,study,solve}=a.rig;
  const brisk=key==='brisk',carry=key==='serve',stride=heelStride(a,key);
+ const rhythm=solo?rhythms[a.id]:null;
  const style=steps[a.id],k=style?a.height/1.82:1;
- const r=tau*u,load=Math.sin(r-.19),turn=Math.cos(r-.23);
+ const traveler=a.id==='traveler';
+ const bias=rhythm?rhythm.bias*Math.sin(tau*u):0;
+ const r=tau*u+bias,load=Math.sin(r-.19),turn=Math.cos(r-.23);
  // Accept weight just after heel contact. The free side of the pelvis
  // drops as the stance hip rises. Counter-rotate to keep the gaze level.
  const roll=.053*Math.sin(r+.12),twist=(style?style[3]*(brisk?1.2:1):brisk?.112:.091)*turn;
  const rise=Math.cos(2*r-.22);
  b.Hips.position.copy(rest.Hips);
  b.Hips.position.x=(style?style[2]*k:carry?.025:.030)*load;
- b.Hips.position.y-=(brisk?.025:.021)+.014*rise+(study?0:.003);
+ b.Hips.position.y-=(brisk?.025:.021)+(rhythm?rhythm.bob:.014)*rise+(study?0:.003);
  b.Hips.position.z=.004*Math.sin(2*r-.35);
  b.Hips.rotation.set(.016,-twist,roll);
  b.Spine.rotation.set(brisk?.021:.002,.72*twist,-.76*roll);
@@ -107,7 +138,7 @@ function heelWalk(a,key,u,blend=1){
  b.Head.rotation.set(.012-.004*rise,-(carry?0:.43)*twist,.05*roll);
  for(const s of [-1,1]){
   const side=s>0?'Left':'Right';
-  const swing=s*Math.cos(r-.39);
+  const swing=s*Math.cos(r-(rhythm?rhythm.lag:.39));
   b[side+'Shoulder'].rotation.set(0,.024*swing*s,-s*.012);
   b[side+'UpperArm'].rotation.set(.097+(brisk?.278:carry?.155:.219)*swing,0,s*.082);
   b[side+'LowerArm'].rotation.set(-.245+.072*s*Math.cos(r-.76),-.083*s,-s*.018);
@@ -126,6 +157,34 @@ function heelWalk(a,key,u,blend=1){
    b[side+'LowerArm'].rotation.x+=.21-bend
   }
  }
+ if(rhythm){
+  const glance=Math.sin(r-.32);
+  if(traveler){
+   b.Spine.rotation.x+=.046;b.Head.rotation.x+=.034;
+   for(const side of ['Left','Right'])b[side+'UpperArm'].rotation.x*=.76
+  }
+  if(a.id==='engineer'){b.Spine.rotation.x+=.042;b.Head.rotation.y-=.083*glance}
+  if(a.id==='driver'){
+   b.Chest.rotation.x+=.032;b.Neck.rotation.x+=.019*rise;
+   b.RightLowerArm.rotation.x-=.065
+  }
+  if(a.id==='child'){
+   b.Head.rotation.y+=.21*glance;b.Chest.rotation.z+=.042*glance;
+   b.LeftLowerArm.rotation.x-=.18+.07*glance
+  }
+  if(a.id==='nurse'){
+   b.Spine.rotation.x+=.04;b.Head.rotation.x+=.062;
+   b.RightUpperArm.rotation.x*=.74
+  }
+  if(a.id==='waitress'){b.Chest.rotation.z-=.016*load;b.Head.rotation.x-=.024}
+ }
+ if(path){
+  for(const [name,j] of Object.entries(b))j.quaternion.slerp(path.pose[name],1-path.drive);
+  b.Hips.position.lerp(path.hip,1-path.drive);
+  // Linger over the planted side before the trailing shoe lifts.
+  b.Hips.position.x+=.025*k*path.prepare;
+  b.Spine.rotation.x+=.052*path.prepare
+ }
  if(blend<1){
   b.Hips.position.lerp(rest.Hips,1-blend);
   for(const j of Object.values(b))j.quaternion.slerp(new T.Quaternion(),1-blend)
@@ -135,38 +194,52 @@ function heelWalk(a,key,u,blend=1){
  const targets=[];
  for(const s of [-1,1]){
   const side=s>0?'Left':'Right',phase=(u+(s<0?.5:0))%1;
-  const air=clamp((phase-.61)/.39);
+  const contact=path?Math.round((path.v-phase)*2)/2:0;
+  const air=clamp((phase-.61)/.39),swing=ease(air,0,1);
+  const closing=path&&(contact===1.5||contact===2);
+  const arriving=path&&(contact===.5||contact===1);
+  const track=closing?swing:arriving?1-swing:1;
   // Short heel rocker, quiet midstance, then pivot over the toe.
   // Recover the foot low, with a little clearance past the other shoe.
   const strike=brisk?.114:.085,push=brisk?.38:.298;
-  const pitchAngle=-strike*(1-ease(phase,0,.087))
+  let pitchAngle=-strike*(1-ease(phase,0,.087))
    +push*ease(phase,.45,.66)-(push+strike)*ease(phase,.66,.967);
+  if(arriving)pitchAngle+=strike*ease(phase,.66,.967);
+  if(closing)pitchAngle=push*ease(phase,.55,.70)-(push+strike)*ease(phase,.70,.967);
   const arc=Math.sin(Math.PI*air)**2;
-  const lift=(brisk?.056:.041)*arc*(1.32-.64*air);
-  const ankle=rest[side+'Foot'],yaw=s*.061*blend;
+  const lift=(brisk?.056:rhythm?rhythm.lift:.041)*arc*(1.32-.64*air);
+  const ankle=rest[side+'Foot'],yaw=s*.061*blend*track;
   const pitch=new T.Quaternion().setFromAxisAngle(V(1,0,0),pitchAngle*blend);
   const q=new T.Quaternion().setFromAxisAngle(V(0,1,0),yaw);
   const pivot=V(0,-ankle.y,pitchAngle<0?(study?-.037:-.045):(study?.139:.137));
+  if(traveler)pivot.z=(study?oxfordRoll:flatRoll)[pitchAngle<0?0:1];
   if(style)pivot.z=style[pitchAngle<0?4:5]*.001*k-ankle.z;
   const offset=pivot.clone().sub(pivot.applyQuaternion(pitch)).applyQuaternion(q);
-  const p=V(s*k*((style?style[1]:study?.046:.0475)+.012*arc),ankle.y+lift*k,
+  const p=V(s*k*((style?style[1]:traveler?.069:study?.046:.0475)+.012*arc),ankle.y+lift*k,
    ankle.z+stride*(.277-phase+air*air*(3-2*air)));
+  if(path){
+   const z=crossingPlant(contact)*(1-swing)+crossingPlant(contact+1)*swing;
+   p.z=ankle.z+stride*(z-path.travel);
+   p.x=ankle.x+(p.x-ankle.x)*track;
+  }
   p.lerp(ankle,1-blend).add(offset);
   targets.push({side,s,p,q:q.multiply(pitch)});
   const hip=b[side+'UpperLeg'].position.clone().applyQuaternion(b.Hips.quaternion).add(b.Hips.position);
   const length=b[side+'LowerLeg'].position.length()+b[side+'Foot'].position.length();
-  const gap=length-hip.distanceTo(p),soft=.008*blend;
+  const gap=length-hip.distanceTo(p),soft=.008*blend*(path?path.drive:1);
   if(gap<soft&&soft>0)b.Hips.position.y-=soft-gap-.68*soft*(1-Math.exp((gap-soft)/soft))
  }
  for(const {side,s,p,q} of targets){
   solve(side+'UpperLeg',side+'LowerLeg',side+'Foot',p,V(.068*s,0,1),q)
  }
 }
-function retarget(a,key,u){
+function retarget(a,key,u,actor=null){
  if(a.rig.study&&steps[a.id]&&(key==='walk'||key==='brisk'))return heelWalk(a,key,u);
  if(a.id==='waitress'&&(key==='walk'||key==='brisk'||key==='serve'))return heelWalk(a,key,u);
  if(!(key in takes))key='wait';
- sampleBody(u*takes[key],false,false,key);
+ const source=a.motionSource||stationSource;
+ const {root,rig,B}=source;
+ sampleBody(u*takes[key],false,false,key,actor,source);
  if(a.root===root)return;
  const bones=a.rig.bones;
  for(const name in bones)bones[name].quaternion.copy(B[name].quaternion);
@@ -278,14 +351,14 @@ function pivot(a,u){
   foot(a,s,V(s*.082,.082+.063*up,-.034).multiplyScalar(k).applyQuaternion(turn),turn)
  }
 }
-function makeAction(stage,actors,key){
+function makeAction(stage,actors,key,inCity=false){
  const a=actors[0],b=a.rig.bones,k=a.height/1.82;
  const info={sample,colliders:[]};
  const walking=['coffees','serve','parcel','bag'].includes(key);
  const seated=['sip','read'].includes(key);
  const diner=['pour','wipe','read','sip'].includes(key),desk=['map','tape'].includes(key);
  const local=group(stage);local.scale.setScalar(k);
- const props=makeProps(local,key,seatHeight(a),a.id==='mother'&&!!a.rig.study);
+ const props=makeProps(local,key,seatHeight(a),a.id==='mother'&&!!a.rig.study,inCity);
  info.props=props;
  if(key==='passCup'){
   local.scale.setScalar(1);
@@ -317,10 +390,12 @@ function makeAction(stage,actors,key){
  if(['offer','adjust','reel','watch','toast'].includes(key))aim([.96,1.5,2.27],[0,1.24,.13]);
  if(actors.length>1){info.eye=[1.19,1.2,3.6];info.at=[0,.86,.05]}
  function sample(t){
-  const u=t/duration(),r=tau*u,w=Math.sin(r),beat=(i,j,l,m)=>ease(u,i,j)-ease(u,l,m);
+  const u=inCity?t:t/duration(),r=tau*u,w=Math.sin(r),beat=(i,j,l,m)=>ease(u,i,j)-ease(u,l,m);
   const f=beat(.12,.43,.60,.91),look=beat(.035,.26,.62,.84);
+  if(key==='crossing')return crossStation(a,t);
+  if(key==='walk'&&rhythms[a.id])return heelWalk(a,key,u,1,null,true);
   const pose=walking?'walk':key==='approach'?'rest':key in takes?key:'wait';
-  retarget(a,key==='serve'?key:pose,u);
+  retarget(a,key==='serve'?key:pose,u,key==='wait'?a.id:null);
   if(key==='rest')return;
   if(key==='wait'&&carriage[a.id])standAtEase(a,false);
   if(pose==='wait'&&key!=='wait'){

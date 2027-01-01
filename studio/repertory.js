@@ -33,6 +33,16 @@ const castList={
  guest:['The Guest','Christmas party',1.03,'toast'],
  socialite:['The Hostess','Christmas party',.95,'toast']
 };
+// Seconds per stride, vertical excursion, toe clearance, arm delay in
+// radians, left/right bias and time to gather before the first step.
+const rhythms={
+ traveler:{cycle:1.12,bob:.012,lift:.046,lag:.41,bias:.035,gather:.46},
+ driver:{cycle:1.31,bob:.018,lift:.034,lag:.57,bias:.09,gather:.61},
+ waitress:{cycle:1.065,bob:.012,lift:.039,lag:.32,bias:-.06,gather:.43},
+ engineer:{cycle:.986,bob:.014,lift:.052,lag:.23,bias:-.04,gather:.28},
+ child:{cycle:.847,bob:.020,lift:.066,lag:.49,bias:.18,gather:.23},
+ nurse:{cycle:1.225,bob:.010,lift:.032,lag:.51,bias:-.085,gather:.53}
+};
 const commonClips={
  rest:['Bind pose',2],wait:['Wait & look',8],cold:['Shiver',6],hail:['Hail cab',5],
  walk:['Walk',1.12],brisk:['Brisk walk',.94],turn:['Turn & return',4.6],
@@ -55,6 +65,12 @@ function clipsFor(id){
  if(id==='traveler')add('story',['Union Station',34],'Narrative');
  for(const key of castList[id][3].split(' '))add(key,parts[key],'Character studies');
  for(const [k,c] of Object.entries(commonClips)){
+  if(k==='walk'&&rhythms[id]){
+   const {cycle,gather}=rhythms[id];
+   add(k,['Walk',cycle],'Movement');
+   add('crossing',['Walk → wait → walk',4*cycle+8+gather],'Movement');
+   continue
+  }
   if(!clips[k])add(k,[c[0],+(c[1]*castList[id][2]).toFixed(3)],['twist','swim','potato'].includes(k)?'1960s dance studies':'Movement')
  }
  for(const [k,c] of Object.entries(vehicleClips))if(id==='driver'||k==='enter'||k==='exit')add(k,[c.label,c.duration],'Cab 27');

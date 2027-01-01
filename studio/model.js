@@ -4,7 +4,7 @@ const T=THREE,$=id=>document.getElementById(id);
 const V=(...args)=>new T.Vector3(...args);
 const clamp=x=>Math.min(1,Math.max(0,x)),ease=(x,a,b)=>T.MathUtils.smoothstep(x,a,b);
 const scene=new T.Scene(), camera=new T.PerspectiveCamera(32,1,.02,140);
-const renderer=new T.WebGLRenderer({canvas:$('screen'),antialias:true,preserveDrawingBuffer:true});
+const renderer=$('screen')?new T.WebGLRenderer({canvas:$('screen'),antialias:true,preserveDrawingBuffer:true}):null;
 const palette={hair:0x171918,cloth:0x232624,skin:0x30302a,linen:0x968b70};
 const lighting={chestSpace:{value:new T.Matrix4()},keyDir:{value:V()},fill:{value:1},edge:{value:1},warm:{value:V(1,.74,.42)}};
 // Ring interpolation matches heights/study.js, without the vehicle mesh path.

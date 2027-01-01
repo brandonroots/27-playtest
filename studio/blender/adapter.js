@@ -35,7 +35,7 @@ function bindAtelier(a,[name,layer,color,finish,count,paint,data]){
  return mesh
 }
 function dressAtelier(a,mode,seated=false){
- if(a.id!=='traveler'&&rig.study)fitStudyRig(fit('traveler'),false);
+ if(!a.motionSource&&a.id!=='traveler'&&rig.study)fitStudyRig(fit('traveler'),false);
  if(!atelierMeshes[a.id])return;
  fitStudyRig(a,mode!=='original');
  if(!a.wardrobe){

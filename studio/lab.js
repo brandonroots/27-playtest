@@ -5,8 +5,8 @@ function frameCamera(view){
  view.zoom=+$('zoom').value/100;
  view.translateX(panX);view.translateY(panY)
 }
-function fit(id){
- if(fittings.has(id))return fittings.get(id);
+function fit(id,unique=false){
+ if(!unique&&fittings.has(id))return fittings.get(id);
  const original=id==='traveler';
  const a=original?{root,rig,height:1.82,helper}:buildCast(id);
  a.id=id;
@@ -37,7 +37,7 @@ function fit(id){
    if(m?.uniforms?.chestSpace)m.uniforms={...m.uniforms,chestSpace:{value:a.space}}
   })
  }
- fittings.set(id,a);
+ if(!unique)fittings.set(id,a);
  return a
 }
 function clearLab(){
@@ -79,7 +79,7 @@ function updateLab(time,board){
  let dt=board!==lab.board?Infinity:time-lab.last;
  if(dt<0&&dt+duration()<.18&&!lab.car)dt+=duration();
  const reset=!Number.isFinite(dt)||dt<0||dt>.18;
- const gait=['walk','brisk','serve','approach','bag','coffees','parcel','together'].includes(key);
+ const gait=['crossing','walk','brisk','serve','approach','bag','coffees','parcel','together'].includes(key);
  const n=reset?1:Math.max(1,Math.ceil(dt*90-1e-6));
  for(let i=n-1;i>=0;i--){
   const t=time-(i?dt*i/n:0);
@@ -127,7 +127,7 @@ function updateLab(time,board){
 }
 function studyShot(time,cam,orbit,model='original'){
  const id=$('person').value,board=cam===4,key=board?'rest':$('take').value;
- const legacy=id==='traveler'&&!board&&key in takes&&(cam<=4||key==='story');
+ const legacy=id==='traveler'&&key!=='walk'&&!board&&key in takes&&(cam<=4||key==='story');
  // The frame bag is built once per take. Rebind it to the selected
  // hand socket even if the model changes halfway through a stride.
  const bagChanged=lab&&id==='mother'&&key==='bag'&&!!lab.actors[0].rig.study!==(model!=='original');
@@ -148,10 +148,13 @@ function studyShot(time,cam,orbit,model='original'){
  for(const o of [...breath,...floorMarks,...contacts.map(c=>c.shadow)])o.visible=false;
  updateLab(board?0:time,board);
  if(id!=='traveler')helper.visible=false;
- const stride=steps[id]&&a.rig.study?(['walk','brisk','bag','parcel','coffees'].includes(key)?heelStride(a,key):0)
+ const crossingTake=key==='crossing';
+ const stride=crossingTake||key==='walk'&&rhythms[id]?heelStride(a,'walk'):
+  steps[id]&&a.rig.study?(['walk','brisk','bag','parcel','coffees'].includes(key)?heelStride(a,key):0)
   :id==='waitress'?(key==='approach'?0:heelStride(a,key)):{walk:1.15,brisk:1.27,bag:1.15,parcel:1.15,coffees:1.15}[key]*a.height/1.82;
+ const distance=crossingTake?crossing(id,time).travel:time/duration();
  if(stride)floorMarks.forEach((mark,i)=>{
-  mark.visible=true;mark.position.z=(i-5-time/duration())*stride
+  mark.visible=true;mark.position.z=((i-5)*(crossingTake?3.38:1)-distance)*stride
  });
  const footwear=cam===10,hand=cam===11||cam===12,flat=hand||board||cam===2||cam>=6&&cam<=8||footwear;
  // In the close-up let the individual contact shadows carry the weight.
@@ -215,5 +218,10 @@ function studyShot(time,cam,orbit,model='original'){
  }
  d.applyAxisAngle(V(0,1,0),orbit);
  camera.position.copy(at).add(d);camera.lookAt(at);camera.fov=31;
- frameCamera(camera);camera.updateProjectionMatrix();renderStudy(camera)
+ frameCamera(camera);camera.updateProjectionMatrix();
+ // Clear the bench only while reviewing footwork from behind it.
+ const hideBench=(crossingTake||key==='walk')&&camera.position.x<-.82&&camera.position.z<.2;
+ const wasVisible=bench.visible;
+ if(hideBench)bench.visible=false;
+ try{renderStudy(camera)}finally{bench.visible=wasVisible}
 }
