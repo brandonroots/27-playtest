@@ -176,7 +176,7 @@ body:not(.controls) #ticket,body:not(.controls) #pauseKey,.editing #ticket,#tick
 </aside>
 <div id="erasure" hidden></div>
 
-<canvas id="view"></canvas><output id="build" data-version="bc388759"></output>
+<canvas id="view"></canvas><output id="build" data-version="63a9b7b7"></output>
 <div id="dash" hidden>
 <svg aria-hidden="true" viewBox="0 0 1280 192" preserveAspectRatio="none">
  <defs>
@@ -6733,7 +6733,7 @@ function heightsAir(T,renderer,view,U,lamps,panes,roomScene){
   pass(composite,picture);
   profile?.stop();
   let roomCalls=0;
-  if(effects.rooms!==false){ // Reflections remain visible with the interior lights or haze off.
+  if(effects.transparent!==false){
    U.roomDepth.value=solid.depthTexture;
    const clear=renderer.autoClear;
    renderer.autoClear=false;
@@ -6857,7 +6857,7 @@ function winterVapor({T,U,shader,roomScene,parked,vents,cab,traffic}){
    gl_FragColor=vec4(tint,opacity*soft*base*cloud);
   }`,{transparent:true,depthTest:false,depthWrite:false,side:T.FrontSide});
  const mesh=new T.Mesh(geo,material);
- mesh.frustumCulled=false;mesh.renderOrder=2;
+ mesh.frustumCulled=false;mesh.renderOrder=2;mesh.name="Winter vapor";
  roomScene.add(mesh);
  let count=0;
  function puff(p,x,z,age,seed,kind){
@@ -13662,6 +13662,144 @@ function setupCameraDesk(rig,car){
 }
 
 </script>
+<script>// Keep the simulation's instance order stable. Event sockets, dents and light
+// feeds keep writing to the source buffers. Only the draw copy is compacted.
+function cityVisibility(T){
+ const batches=[],walls=[],blockers=[],clip=new T.Matrix4(),frustum=new T.Frustum();
+ const matrix=new T.Matrix4(),box=new T.Box3(),center=new T.Vector3();
+ const metrics={culled:0,occluded:0,lod:0};
+ function register(source,type,low){
+  const base=source.geometry;
+  if(!base.boundingBox)base.computeBoundingBox();
+  const geom=new T.BufferGeometry();
+  geom.index=base.index;
+  const proxy=new T.InstancedMesh(geom,source.material,source.count);
+  proxy.instanceColor=new T.InstancedBufferAttribute(new Float32Array(source.count*3),3);
+  const pairs=[[source.instanceMatrix,proxy.instanceMatrix],[source.instanceColor,proxy.instanceColor]];
+  for(const [key,attr] of Object.entries(base.attributes)){
+   if(attr.isInstancedBufferAttribute){
+    const copy=attr.clone();geom.setAttribute(key,copy);pairs.push([attr,copy])
+   }else geom.setAttribute(key,attr)
+  }
+  for(const [,dest] of pairs)dest.setUsage(T.DynamicDrawUsage);
+  proxy.name='Visible '+type;proxy.visible=false;
+  proxy.boundingSphere=source.boundingSphere.clone();
+  source.parent.add(proxy);
+  const batch={type,source,proxy,geom,low,pairs,tiles:[],indices:new Uint32Array(source.count),version:-1};
+  batches.push(batch);partition(batch)
+ }
+ function partition(b){
+  const {source,type}=b,tiles=new Map(),size=type==='box'||type==='window'?24:40;
+  for(let i=0;i<source.count;i++){
+   source.getMatrixAt(i,matrix);
+   box.copy(source.geometry.boundingBox).applyMatrix4(matrix);
+   box.getCenter(center);
+   const indoor=source.instanceColor.getZ(i)>=2;
+   const key=(indoor?'i':'o')+Math.floor(center.x/size)+'/'+Math.floor(center.z/size);
+   let tile=tiles.get(key);
+   if(!tile){
+    tile={bounds:new T.Box3(),ids:[],indoor};tiles.set(key,tile)
+   }
+   tile.ids.push(i);tile.bounds.union(box);
+   // Only solid rectangular walls, never glass, facades with cutouts or
+   // sheared earthquake debris. Inset the edges to avoid grazing rays.
+   if(type==='box'&&!indoor&&box.max.y-box.min.y>3&&Math.max(box.max.x-box.min.x,box.max.z-box.min.z)>7){
+    const m=matrix.elements;
+    if(!m[1]&&!m[4]&&!m[6]&&!m[9]&&((!m[0]&&!m[10])||(!m[2]&&!m[8]))){
+     const wall=box.clone().expandByScalar(-.04);
+     if(!wall.isEmpty())walls.push({wall,b})
+    }
+   }
+  }
+  b.tiles=Array.from(tiles.values());
+  for(const tile of b.tiles)tile.bounds.expandByScalar(type==='body'?1:.12);
+  b.version=source.instanceMatrix.version;b.dirty=true
+ }
+ // For a wall between eye and room, bound every ray through the room's
+ // box where it crosses the near face. Reject only complete coverage.
+ function covers(w,r,eye,axis,side){
+  const a=eye[axis],sign=a<w.min[axis]?1:-1;
+  const d=sign*(sign>0?w.min[axis]-a:w.max[axis]-a);
+  const near=sign*(sign>0?r.min[axis]-a:r.max[axis]-a);
+  if(d<=0||near<=d)return false;
+  const far=sign*(sign>0?r.max[axis]-a:r.min[axis]-a);
+  return inside(w,r,eye,side,d/near,d/far)&&inside(w,r,eye,'y',d/near,d/far)
+ }
+ function inside(w,r,eye,key,t,u){
+  const e=eye[key],lo=r.min[key]-e,hi=r.max[key]-e;
+  return e+Math.min(lo*t,lo*u)>w.min[key]&&e+Math.max(hi*t,hi*u)<w.max[key]
+ }
+ function hidden(bounds,eye){
+  for(const w of blockers)if(covers(w,bounds,eye,'x','z')||covers(w,bounds,eye,'z','x'))return true;
+  return false
+ }
+ function draw(view,U,mode,interiors,render){
+  const enabled=mode!=='reference';
+  metrics.culled=metrics.occluded=metrics.lod=0;
+  if(!enabled&&interiors)return render();
+  view.updateMatrixWorld();
+  frustum.setFromProjectionMatrix(clip.multiplyMatrices(view.projectionMatrix,view.matrixWorldInverse));
+  const eye=view.position;
+  const focal=U.res.value*.5*view.projectionMatrix.elements[5];
+  // Damage and event animations invalidate the original spatial bounds.
+  // Keep those batches on the live path instead of rebuilding in a frame.
+  blockers.length=0;
+  if(enabled&&!U.cutaway.value&&!U.bayOpen.value){
+   for(const {wall,b} of walls){
+    if(!b.source.visible||b.version!==b.source.instanceMatrix.version)continue;
+    if(wall.distanceToPoint(eye)>=70||!frustum.intersectsBox(wall))continue;
+    // A clipped wall can expose furniture through the camera near plane.
+    if(!frustum.planes[5].intersectsBox(wall))blockers.push(wall)
+   }
+  }
+  for(const b of batches){
+   const {source,proxy,indices,pairs}=b;
+   b.show=source.visible;
+   if(!b.show||b.version!==source.instanceMatrix.version)continue;
+   let n=0,changed=b.dirty,nearest=Infinity;
+   for(const tile of b.tiles){
+    let visible=!enabled||frustum.intersectsBox(tile.bounds);
+    if(visible&&tile.indoor&&(!interiors||hidden(tile.bounds,eye))){
+     metrics.occluded+=tile.ids.length;visible=false
+    }
+    if(visible!==tile.visible){tile.visible=visible;changed=true}
+    if(!visible)continue;
+    if(b.low)nearest=Math.min(nearest,tile.bounds.distanceToPoint(eye));
+    n+=tile.ids.length
+   }
+   metrics.culled+=source.count-n;
+   // Limit detail loss to tiny fittings even on a telephoto shot.
+   const reduced=mode==='city'&&b.low&&nearest>Math.max(120,U.visibility.value,focal/5)+U.cutaway.value;
+   if(reduced)metrics.lod+=n;
+   if(n===source.count&&!reduced){b.dirty=changed;continue}
+   source.visible=false;
+   if(!n){b.dirty=changed;continue}
+   proxy.visible=true;proxy.geometry=reduced?b.low:b.geom;
+   if(changed){
+    let j=0;
+    for(const tile of b.tiles)if(tile.visible)for(const id of tile.ids)indices[j++]=id;
+    // Preserve the ordering of coplanar trim across tile boundaries.
+    indices.subarray(0,n).sort()
+   }
+   proxy.count=n;b.dirty=false;
+   for(const [src,dst] of pairs){
+    if(!changed&&dst.sourceVersion===src.version)continue;
+    const width=src.itemSize;
+    for(let j=0;j<n;j++){
+     const k=indices[j]*width;
+     for(let l=0;l<width;l++)dst.array[j*width+l]=src.array[k+l]
+    }
+    dst.sourceVersion=src.version;dst.clearUpdateRanges();dst.addUpdateRange(0,n*width);dst.needsUpdate=true
+   }
+  }
+  try{return render()}finally{
+   for(const b of batches){b.source.visible=b.show;b.proxy.visible=false}
+  }
+ }
+ return {register,draw,metrics}
+}
+
+</script>
 <script>// Opt in with ?lab. Timing never blocks on a GPU readback. The comparison
 // button separately captures a matched pair from one simulation update.
 function frameSummary(rows){
@@ -13670,7 +13808,7 @@ function frameSummary(rows){
  const ms=values('frame'),sum=ms.reduce((a,b)=>a+b,0);
  const result={frames:ms.length,fps:sum?1000*ms.length/sum:null,median:percentile(ms,.5),p95:percentile(ms,.95),
   over20:ms.filter(v=>v>20).length,over50:ms.filter(v=>v>50).length};
- for(const key of ['cpu','characters','effects','calls','triangles','textures','geometries','street','volume','composite','rooms','finish','gpu']){
+ for(const key of ['cpu','visibility','culled','occluded','lod','characters','effects','calls','triangles','textures','geometries','street','volume','composite','rooms','finish','gpu']){
   result[key]=percentile(values(key),.5)
  }
  return result
@@ -13700,11 +13838,13 @@ function renderMonitor(renderer){
    row={frame:previous==null?null:started-previous,calls:0,triangles:0};
    previous=started
   },
+  geometry(){return [row.calls,row.triangles]},
+  city({culled,occluded,lod}){Object.assign(row,{culled,occluded,lod})},
   skip(key){if(row)row[key]=0},
   start(key){
    if(!row)return;
    label=key;begin=performance.now();
-   if(ext&&pending.length<25&&key!=='characters'&&key!=='effects'){
+   if(ext&&pending.length<25&&key!=='visibility'&&key!=='characters'&&key!=='effects'){
     current=gl.createQuery();
     if(current)gl.beginQuery(ext.TIME_ELAPSED_EXT,current)
    }
@@ -13714,7 +13854,7 @@ function renderMonitor(renderer){
    if(current){
     gl.endQuery(ext.TIME_ELAPSED_EXT);
     pending.push({query:current,data:row,key:label});current=null
-   }else if(label==='characters'||label==='effects')row[label]=performance.now()-begin;
+   }else if(label==='visibility'||label==='characters'||label==='effects')row[label]=performance.now()-begin;
    if(info){row.calls+=info.calls;row.triangles+=info.triangles}
   },
   end(){
@@ -13747,15 +13887,15 @@ function renderingLab(renderer,air,company,resize,rewind){
  <div id="tools"><section><strong>27 / RENDER LAB</strong>
  <select id="stop" aria-label="Camera stop">${stops.map(s=>'<option>'+s+'</option>').join('')}</select>
  <select id="quality" aria-label="Resolution"><option>Low</option><option>Medium</option><option>High</option></select>
- <select id="variant" aria-label="Lighting test"><option value="balanced">Compact + adaptive</option><option value="compact">Compact buffer</option><option value="march">Adaptive march</option><option value="reference">Reference</option></select>
+ <select id="variant" aria-label="Rendering test"><option value="city">City + distant detail</option><option value="tiles">City visibility only</option><option value="isolate">Original + toggles</option><option value="balanced">Compact + adaptive</option><option value="compact">Compact buffer</option><option value="march">Adaptive march</option><option value="reference">Reference</option></select>
  <button id="compare" class="primary">Compare</button><button id="run">Run route</button><button id="save" disabled>Save JSON</button><button id="exit">Exit</button></section>
- <section id="passes">Test passes <label><input type="checkbox" checked id="volume">Volume</label><label><input type="checkbox" checked id="rooms">Glass & vapor</label><label><input type="checkbox" checked id="snow">Snow</label><label><input type="checkbox" checked id="bloom">Bloom & diffusion</label></section>
+ <section id="passes">Test passes <label><input type="checkbox" checked id="cast">Cast</label><label><input type="checkbox" checked id="interiors">Furnishings</label><label><input type="checkbox" checked id="smoke">Stack smoke</label><label><input type="checkbox" checked id="volume">Volume</label><label><input type="checkbox" checked id="transparent">All overlays</label><label><input type="checkbox" checked id="rooms">Glass & vapor</label><label><input type="checkbox" checked id="snow">Snow</label><label><input type="checkbox" checked id="bloom">Bloom & diffusion</label></section>
  <section id="compareBar" hidden>Reference <input id="split" type="range" aria-label="Wipe" value="50"> Test <label><input id="heat" type="checkbox">Difference ×8</label><span id="error"></span></section>
  <div id="results"></div></div>`;
  const $=id=>ui.getElementById(id),plate=$('plate'),ctx=plate.getContext('2d');
  const params=new URLSearchParams(location.search);
  const fmt=n=>Number.isFinite(n)?n.toFixed(1):'—';
- const passes=()=>Object.fromEntries(['volume','rooms','snow','bloom'].map(k=>[k,$(k).checked]));
+ const passes=()=>Object.fromEntries(['cast','interiors','smoke','volume','transparent','rooms','snow','bloom'].map(k=>[k,$(k).checked]));
  const apply=variant=>air.configure({variant,monitor,passes:variant==='reference'?{}:passes()});
  let car,variant,compare=false,frozen=false,shots,route=null,rows=[],reports=[],warm=0,last=0;
  const quality=el('quality');
@@ -13765,6 +13905,7 @@ function renderingLab(renderer,air,company,resize,rewind){
   shots=null;frozen=compare=false;plate.hidden=$('compareBar').hidden=true;
   $('compare').textContent='Compare';
   variant=$('variant').value;
+  $('rooms').disabled=$('snow').disabled=!!route||!$('transparent').checked;
   apply(variant);
   rows=[];monitor.reset();last=0
  }
@@ -13775,7 +13916,7 @@ function renderingLab(renderer,air,company,resize,rewind){
  $('quality').onchange=()=>{quality.selectedIndex=$('quality').selectedIndex;resize();select()};
  $('variant').onchange=select;
  $('passes').onchange=()=>{
-  if($('variant').value==='reference')$('variant').value='balanced';
+  if($('variant').value==='reference')$('variant').value='isolate';
   select()
  };
  $('exit').onclick=()=>{params.delete('lab');params.set('scene',$('stop').value);location.search=params};
@@ -13800,8 +13941,8 @@ function renderingLab(renderer,air,company,resize,rewind){
  }
  function pair(draw){
   plate.width=screen.width;plate.height=screen.height;
-  apply('reference');draw({},true);const a=capture();
-  apply(variant);draw(variant==='reference'?{}:passes(),true);const b=capture();
+  apply('reference');draw({},'reference');const a=capture(),[calls,tris]=monitor.geometry();
+  apply(variant);draw(variant==='reference'?{}:passes(),variant);const b=capture(),[both,total]=monitor.geometry();
   const diff=ctx.createImageData(a.width,a.height);
   let sum=0,bad=0;
   for(let i=0;i<a.data.length;i+=4){
@@ -13816,7 +13957,8 @@ function renderingLab(renderer,air,company,resize,rewind){
   $('error').textContent='Mean Δ '+(sum/count/3).toFixed(2)+'/255 · '+(100*bad/count).toFixed(2)+'% > 6';
   shots=[a,b,diff];plate.hidden=$('compareBar').hidden=false;
   wipe();frozen=true;compare=false;
-  $('meter').textContent='Frozen · '+$('stop').value+' · '+variant
+  $('meter').textContent='Frozen · '+$('stop').value+' · '+variant+
+   '\nDraws '+calls+' → '+(both-calls)+' · Triangles '+Math.round(tris/1000)+'k → '+Math.round((total-tris)/1000)+'k'
  }
  function show(){
   $('results').textContent=reports.length?'Stop                       Mode          FPS   p95 ms   CPU    GPU    >20 ms\n'+reports.map(r=>
@@ -13833,7 +13975,7 @@ function renderingLab(renderer,air,company,resize,rewind){
  }
  $('run').onclick=()=>{
   if(route){route=null;advance();return}
-  if($('variant').value==='reference')$('variant').value='balanced';
+  if($('variant').value==='reference')$('variant').value='city';
   reports=[];show();route={index:0,test:false,mode:$('variant').value};advance()
  };
  $('save').onclick=()=>{
@@ -13875,7 +14017,7 @@ function renderingLab(renderer,air,company,resize,rewind){
    const cast=company?.entries.filter(e=>e.live)||[];
    $('meter').textContent=(route?(route.index+1)+'/7 · '+rows.length+'/120 · ':'')+variant+' · '+screen.width+'×'+screen.height+' · air '+size+
     '\n'+fmt(s.fps)+' fps · p95 '+fmt(s.p95)+' ms · CPU '+fmt(s.cpu)+' · cast '+fmt(s.characters)+' · '+cast.filter(e=>e.player).length+'/'+cast.length+' baked'+
-    '\n'+(s.calls??0)+' scene draws · '+Math.round((s.triangles||0)/1000)+'k tris · '+(monitor.available?'GPU '+fmt(s.gpu)+' ms · volume '+fmt(s.volume):'GPU timing unavailable')
+    '\n'+(s.calls??0)+' scene draws · '+Math.round((s.triangles||0)/1000)+'k tris · '+fmt(s.visibility)+' ms cull\n'+(s.culled??0)+' culled · '+(s.occluded??0)+' hidden · '+(s.lod??0)+' LOD\n'+(monitor.available?'GPU '+fmt(s.gpu)+' ms · volume '+fmt(s.volume):'GPU timing unavailable')
   }
   if(route&&rows.length===120){
    reports.push({stop:$('stop').value,variant,build:el('build').dataset.version,
@@ -13890,12 +14032,12 @@ function renderingLab(renderer,air,company,resize,rewind){
   }
  }
  select();
- return {frame,monitor,draw(draw){if(compare)pair(draw);else draw(variant==='reference'?{}:passes())}}
+ return {frame,monitor,draw(draw){if(compare)pair(draw);else draw(variant==='reference'?{}:passes(),variant)}}
 }
 
 </script>
 <script>// The same cab, snow and optical stack as the single-road study, with a free yaw.
-function cityCamera({T,company,powder,banks,mirror,vapor,updateFigureDetail,animateStreet,train,scene,view,renderer,airPass,ground,U,tracks,cab,tails,roomHalo,groups,snowfall,stormFactor,snowGeo,flakes,finishes}){
+function cityCamera({T,visibility,smoke,glazing,steam,cast,figureBatches,company,powder,banks,mirror,vapor,updateFigureDetail,animateStreet,train,scene,view,renderer,airPass,ground,U,tracks,cab,tails,roomHalo,groups,snowfall,stormFactor,snowGeo,flakes,finishes}){
  const deck=(x,z)=>town.yardHeight(x,z)+riverfront.lift(x,z);
  const endCard=el('riverEnd');
  const bulbs=cab.children.filter(m=>m.isSprite&&Math.abs(m.position.z)>2);
@@ -13933,6 +14075,8 @@ function cityCamera({T,company,powder,banks,mirror,vapor,updateFigureDetail,anim
  el('quality').onchange=()=>{resize();el('quality').blur()};
  addEventListener('resize',resize);resize();conditions();
  const lab=castParams.has('lab')?renderingLab(renderer,airPass,company,resize,rewind):null;
+ const cityMode=castParams.get('city')||(mobile?'city':'reference');
+ const vaporMesh=glazing.parent.getObjectByName('Winter vapor');
  const experiment=castParams.get('air');
  if(!lab&&['compact','march','balanced'].includes(experiment))airPass.configure({variant:experiment});
  const priorEye=new T.Vector3(),priorRotation=new T.Quaternion();
@@ -14221,14 +14365,30 @@ function cityCamera({T,company,powder,banks,mirror,vapor,updateFigureDetail,anim
   }
   if(lab){
    const snow=flakes.visible,bloom=U.bloom.value,soft=U.softness.value;
-   lab.draw(passes=>{
+   lab.draw((passes,variant)=>{
+    const hidden=[];
+    function hide(mesh){if(mesh.visible){hidden.push(mesh);mesh.visible=false}}
+    if(passes.rooms===false){hide(glazing);hide(steam);if(vaporMesh)hide(vaporMesh)}
+    if(passes.smoke===false)smoke.forEach(hide);
+    if(passes.cast===false){
+     for(const e of company.entries)hide(e.pivot);
+     for(const actor of cast)hide(actor.root);
+     for(const {mesh} of figureBatches)hide(mesh)
+    }
     flakes.visible=snow&&passes.snow!==false;
     U.bloom.value=passes.bloom===false?0:bloom;
     U.softness.value=passes.bloom===false?0:soft;
-    airPass.draw(scene,grade*dz)
+    const mode=['city','tiles'].includes(variant)?variant:'reference';
+    lab.monitor.start('visibility');
+    visibility.draw(view,U,mode,passes.interiors!==false,()=>{
+     lab.monitor.stop();
+     lab.monitor.city(visibility.metrics);
+     airPass.draw(scene,grade*dz)
+    });
+    for(const mesh of hidden)mesh.visible=true
    });
    flakes.visible=snow;U.bloom.value=bloom;U.softness.value=soft
-  }else airPass.draw(scene,grade*dz);
+  }else visibility.draw(view,U,cityMode,true,()=>airPass.draw(scene,grade*dz));
   if(cabin)interior.draw(insert,U.worldMinutes.value);
   // Use the canvas depth buffer at full resolution, outside the street DOF.
   if(finishes.screen.visible&&!cabin)finishes.meter.draw(renderer,view,p.meter,U.worldMinutes.value,town.trim);
@@ -22487,7 +22647,7 @@ function coachwork(sections,N=20,power=.44,body=false){
 }
 // A continuous rounded outline with straight runs between quarter arcs.
 // Keep the flat parapets and the radiused street-level fascias distinct.
-function fascia(radius){
+function fascia(radius,segments=5){
  const path=new T.Shape();
  const l=-.5+radius,b=-.5+radius;
  path.moveTo(l,-.5);path.lineTo(-l,-.5);
@@ -22495,7 +22655,7 @@ function fascia(radius){
  path.absarc(-l,-b,radius,0,Math.PI/2,false);
  path.absarc(l,-b,radius,Math.PI/2,Math.PI,false);
  path.absarc(l,b,radius,Math.PI,Math.PI*1.5,false);
- return new T.ExtrudeGeometry(path,{depth:.92,bevelThickness:.04,bevelSize:.002,bevelSegments:2,curveSegments:5})
+ return new T.ExtrudeGeometry(path,{depth:.92,bevelThickness:.04,bevelSize:.002,bevelSegments:2,curveSegments:segments})
   .translate(0,0,-.46).rotateX(-Math.PI/2)
 }
 // Turned profiles share one mesh per part across the street grid.
@@ -22694,6 +22854,16 @@ const redBulb=solids.clone();
 redBulb.uniforms=U;
 redBulb.defines={RED_BULB:1};
 const trimMaterials={nickel,moulding:nickel,roofRail:nickel,sillRail:nickel,redBulb,lens:lampGlass,window:windowSurface};
+const visibility=integrated?cityVisibility(T):null;
+const options=integrated&&new URLSearchParams(location.search);
+const useTiles=integrated&&(options.has('lab')||options.has('city')||matchMedia('(pointer:coarse)').matches);
+const distant=useTiles?{
+ ledge:fascia(.028,2),canopy:fascia(.058,2),
+ shade:turned(models.shade.parameters.points,10),
+ lens:turned(models.lens.parameters.points,10),
+ standard:turned(models.standard.parameters.points,6),
+ tire:new T.CylinderGeometry(.5,.5,1,10).rotateX(Math.PI/2)
+}:{};
 let finishes;
 const groups=[],parkedPipes=[],vents=[];
 function bake(parent,vehicle){
@@ -22773,7 +22943,12 @@ function bake(parent,vehicle){
    moving.push({mesh,list})
   }
   if(figure)figureBatches.push({mesh,near:closeModels[type]||geometry,far:geometry,bounds:figure.bounds});
-  parent.add(mesh);if(detail)groups.push({mesh,detail})
+  if(useTiles&&parent===scene&&!figure&&!detail&&!list[0][3]&&!pillars[type]&&list.length>=12){
+   mesh.name='City '+type;
+   parent.add(mesh);
+   visibility.register(mesh,type,distant[type])
+  }else parent.add(mesh);
+  if(detail)groups.push({mesh,detail})
  }
  chunks.clear()
 }
@@ -23599,7 +23774,7 @@ if(integrated){
  town.events.connect(town.events.feed(72.55,130.33),v=>U.specialPower.value.x=v);
  town.events.connect(town.events.feed(-40.45,-8),v=>U.specialPower.value.y=v)
 }
-const roomScene=new T.Scene(),paneGeo=new T.PlaneGeometry();
+const smoke=[],roomScene=new T.Scene(),paneGeo=new T.PlaneGeometry();
 for(const [name,start,size] of [['centre',0,3],['extent',3,3],['bulb',6,4],['overhang',10,1]]){
  paneGeo.setAttribute(name,new T.InstancedBufferAttribute(
   new Float32Array(rooms.flatMap(r=>r.slice(start,start+size))),size))
@@ -23940,7 +24115,7 @@ function stackSmoke(){
   }
  `,{transparent:true,depthWrite:false,side:T.FrontSide});
  const clouds=new T.Mesh(geo,material);
- clouds.name='Stack smoke';clouds.frustumCulled=false;scene.add(clouds)
+ smoke.push(clouds);clouds.name='Stack smoke';clouds.frustumCulled=false;scene.add(clouds)
 }
 stackSmoke();
 function halo(parent,x,y,z,w,h,color){
@@ -24127,7 +24302,7 @@ if(integrated){
  town.shelter=makeShelter(T,renderer,town.escape.breath.actor.root,U);
  breathers.push(town.escape.breath);
  const powder=tirePowder(T,roomScene,shader,contactSurface,banks);
- return cityCamera({T,company,powder,banks,mirror,vapor,updateFigureDetail,animateStreet,train,scene,view,renderer,airPass,ground,U,tracks,cab,tails,roomHalo,groups,snowfall,stormFactor,snowGeo,flakes,finishes});
+ return cityCamera({T,visibility,smoke,glazing,steam,cast,figureBatches,company,powder,banks,mirror,vapor,updateFigureDetail,animateStreet,train,scene,view,renderer,airPass,ground,U,tracks,cab,tails,roomHalo,groups,snowfall,stormFactor,snowGeo,flakes,finishes});
 }
 let x,z,yaw,speed,mode,steer,quality;
 const nav=heightsNavigation({start:c.z,end:n3.z,mid:f.z,road,slope,ground});
