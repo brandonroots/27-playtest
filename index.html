@@ -172,7 +172,7 @@ body:not(.controls) #ticket,body:not(.controls) #pauseKey,.editing #ticket,#tick
 </aside>
 <div id="erasure" hidden></div>
 
-<canvas id="view"></canvas><output id="build" data-version="94422093"></output>
+<canvas id="view"></canvas><output id="build" data-version="507a0e90"></output>
 <div id="dash" hidden>
 <svg aria-hidden="true" viewBox="0 0 1280 192" preserveAspectRatio="none">
  <defs>
@@ -12348,7 +12348,7 @@ function principalFigure(T,scene,shader,U,tailor,ink,role,x,y,z,height,yaw,lamp)
   try{renderer.render(root,key);shadow.value=1}
   finally{root.overrideMaterial=null;renderer.setRenderTarget(null)}
  }
- return {role,root,pose:actor.pose,prepare(renderer,view){if(this.absent)root.visible=false;else if(this.performer?.live)root.visible=true;else prepare(renderer,view)}}
+ return {role,root,pose:actor.pose,prepare(renderer,view){if(this.absent)root.visible=false;else if(!this.performer?.live)prepare(renderer,view)}}
 }
 
 // Plates 02–06. Rows are [height, width, depth, forward, lateral] in the
@@ -12595,25 +12595,9 @@ function streetRig(T,role,root,form,bind,ink,x,y,z,yaw,scale){
  // pour and the gaze changes direction a beat ahead of the feet.
  const spout=new T.Vector3(),cup=new T.Vector3(),vertical=new T.Vector3(0,1,0),inverse=new T.Quaternion();
  function serve(time){
-  const t=time%32;
-  const ramp=(a,b)=>smooth(t,a,b);
-  const beat=(a,b,c,d)=>ramp(a,b)-ramp(c,d);
-  const next=beat(5,9.2,13,18.8),urn=beat(13,18.8,22,23.9);
-  const till=beat(22,23.9,27.1,31.6);
-  const offset=3.94*next-1.96*urn-3.93*till;
-  const going=beat(4.65,5.52,8.67,9.4)+beat(26.9,27.7,31,31.76);
-  const back=beat(12.7,13.5,18.2,19.04)+beat(21.82,22.53,23.49,24.09);
-  const walk=going+back,step=offset*5.62;
-  const pour=beat(.64,1.39,2.65,3.31)+beat(9.45,10.08,11.3,11.96);
-  const talk=beat(3.15,3.62,4.55,4.96);
-  const fill=beat(18.88,19.57,21,21.64),ring=beat(24.07,24.57,26.46,26.98);
-  const nod=talk*(.5-.5*Math.cos(7.4*(t-3.15)));
-  const forward=.14*walk-.096*pour-.225*fill;
-  const reach=.186*pour+.15*fill;
-  root.position.set(x+offset+reach,y+.014*walk*Math.sin(step)**2,z+forward);
-  const towardUrn=beat(18.2,19.04,21.82,22.53);
-  const towardTill=beat(23.49,24.09,26.9,27.7);
-  root.rotation.y=yaw-.52*going+2.52*back+1.74*towardUrn+1.02*towardTill;
+  const {t,walk,step,pour,talk,fill,ring,nod,forward,reach,back,going,dx,dz,turn}=counterBlocking(time);
+  root.position.set(x+dx,y+.014*walk*Math.sin(step)**2,z+dz);
+  root.rotation.y=yaw+turn;
   torso.rotation.x=.035+.092*pour+.044*nod+.06*ring;
   torso.rotation.z=.019*walk*Math.sin(step);
   head.rotation.x=.082+.18*pour+.11*nod+.23*ring+.019*Math.sin(t*2*Math.PI/4);
@@ -13224,6 +13208,29 @@ function highwaySigns({T,U,scene,shape,shader,beam,iron,snow,lit}){
  town.solids.owner=prior
 }
 
+// Both the offline bake and the street rig follow these counter marks.
+function counterBlocking(time){
+ const t=time%32;
+ const ramp=(a,b)=>{const u=Math.max(0,Math.min(1,(t-a)/(b-a)));return u*u*(3-2*u)};
+ const beat=(a,b,c,d)=>ramp(a,b)-ramp(c,d);
+ const next=beat(5,9.2,13,18.8),urn=beat(13,18.8,22,23.9);
+ const till=beat(22,23.9,27.1,31.6);
+ const offset=3.94*next-1.96*urn-3.93*till;
+ const going=beat(4.65,5.52,8.67,9.4)+beat(26.9,27.7,31,31.76);
+ const back=beat(12.7,13.5,18.2,19.04)+beat(21.82,22.53,23.49,24.09);
+ const walk=going+back,step=offset*5.62;
+ const pour=beat(.64,1.39,2.65,3.31)+beat(9.45,10.08,11.3,11.96);
+ const talk=beat(3.15,3.62,4.55,4.96);
+ const fill=beat(18.88,19.57,21,21.64),ring=beat(24.07,24.57,26.46,26.98);
+ const nod=talk*(.5-.5*Math.cos(7.4*(t-3.15)));
+ const forward=.14*walk-.096*pour-.225*fill;
+ const reach=.186*pour+.15*fill;
+ const towardUrn=beat(18.2,19.04,21.82,22.53);
+ const towardTill=beat(23.49,24.09,26.9,27.7);
+ const turn=-.52*going+2.52*back+1.74*towardUrn+1.02*towardTill;
+ return {t,walk,step,pour,talk,fill,ring,nod,forward,reach,back,going,dx:offset+reach,dz:forward,turn}
+}
+
 </script>
 <script>// Horizontal 36 mm gate. The matte crops the vertical field without stretching it.
 const filmGate=2.39;
@@ -13636,10 +13643,13 @@ function cityCamera({T,company,powder,banks,mirror,vapor,updateFigureDetail,anim
  const stats=el('build');
  let frames=0,since=performance.now();
  const mobile=matchMedia('(pointer:coarse)').matches;
+ const castParams=new URLSearchParams(location.search),profileCast=castParams.has('castStats');
+ company?.configure({mobile,profile:profileCast,baked:castParams.get('cast')!=='live'});
  if(mobile)el('quality').selectedIndex=1;
  stats.textContent=stats.dataset.version;
  function resize(){
   quality=el('quality').selectedIndex;
+  company?.configure({quality});
   const scale=Math.min([.7,1,1.4][quality]*devicePixelRatio,[1024,1600,2400][quality]/Math.max(innerWidth,innerHeight));
   const w=Math.round(innerWidth*scale),h=Math.round(innerHeight*scale);
   view.aspect=w/h;view.updateProjectionMatrix();
@@ -13918,7 +13928,7 @@ function cityCamera({T,company,powder,banks,mirror,vapor,updateFigureDetail,anim
   U.snowStep.value.set(dxWind,dzWind,reset||dt<.001?0:weatherDt);
   snowGeo.setDrawRange(0,snowfall[quality]*(weather===2?stormFactor:1));
 
-  updateFigureDetail();
+  if(!p.shelter)updateFigureDetail();
   U.worldMinutes.value=minutes??([18,20,0][el('hour').selectedIndex]*60+U.clock.value/60);
   town.events.update(dt,view,cab,!framed&&!opening&&!sink);
   town.shelter.advance(dt);
@@ -13945,7 +13955,7 @@ function cityCamera({T,company,powder,banks,mirror,vapor,updateFigureDetail,anim
   const now=performance.now();
   frames++;
   if(now-since>=1000){
-   stats.textContent=stats.dataset.version+' · '+Math.round(1000*frames/(now-since))+' fps';
+   stats.textContent=stats.dataset.version+' · '+Math.round(1000*frames/(now-since))+' fps'+(profileCast&&company?company.report():'');
    frames=0;since=now
   }
  }
@@ -21245,9 +21255,102 @@ function followHair(a,dt,reset,render){
 }
 
 </script>
-<script>// Bellhaven owns placement and story cues. Sample the studio inside a local
+<script async src="heights/counter-cache.js"></script>
+<script>// A seekable local-space pose. Time is in 90 Hz ticks, including the wrap
+// interval. Only the current pair of poses needs to be unpacked per frame.
+function counterPlayer(a,clip){
+ const {times,width,period,size,blocks}=clip;
+ const bones=a.rig.skeleton.bones;
+ const surfaces=a.fabric.panels.map(p=>p.mesh.geometry);
+ if(a.fabric.waist)surfaces.push(a.fabric.waist.geometry);
+ const expected=bones.length*4+11+surfaces.reduce((n,g)=>n+g.attributes.position.array.length,0);
+ if(width!==expected||!times.length)return null;
+ if(!size||blocks?.length!==Math.ceil(times.length/size))return null;
+ // Hold just two decoded blocks for interpolation across boundaries.
+ const slots=[0,1].map(()=>({index:-1,values:new Int16Array(width*size)}));
+ function block(frame){
+  const index=Math.floor(frame/size);
+  if(slots[0].index!==index)slots.reverse();
+  const slot=slots[0],v=slot.values;
+  if(slot.index===index)return v;
+  const bytes=atob(blocks[index]);
+  let k=0;
+  for(let n=0;n<bytes.length;){
+   const code=bytes.charCodeAt(n++);
+   if(code===128)v[k++]=bytes.charCodeAt(n++)|(bytes.charCodeAt(n++)<<8);
+   else if(code===129){
+    for(let count=bytes.charCodeAt(n++);count>0;count--,k++)v[k]=v[k-width]
+   }else{
+    v[k]=v[k-width]+(code>127?code-256:code);
+    k++
+   }
+  }
+  slot.index=index;
+  return v
+ }
+ const q=new T.Quaternion();
+ return (tick,props)=>{
+  let lo=0,hi=times.length;
+  while(hi-lo>1){
+   const mid=(hi+lo)>>1;
+   if(times[mid]<=tick)lo=mid;else hi=mid
+  }
+  const u=(tick-times[lo])/((times[hi]??period)-times[lo]);
+  const next=hi%times.length,left=block(lo),right=block(next);
+  let i=(lo%size)*width,j=(next%size)*width;
+  const scalar=()=>((1-u)*left[i++]+u*right[j++])/20000;
+  function rotation(out){
+   out.fromArray(left,i).normalize().slerp(q.fromArray(right,j).normalize(),u);
+   i+=4;j+=4
+  }
+  for(const bone of bones)rotation(bone.quaternion);
+  a.rig.bones.Hips.position.set(scalar(),scalar(),scalar());
+  const prop=props.pot||props.item||props.glass;
+  prop.position.set(scalar(),scalar(),scalar());
+  rotation(prop.quaternion);
+  const pouring=scalar()>.5;
+  if(props.stream){
+   props.stream.visible=pouring;
+   props.stream.position.set(.145,.105,0).applyQuaternion(prop.quaternion).add(prop.position)
+  }
+  for(const g of surfaces){
+   const p=g.attributes.position;
+   for(let k=0;k<p.array.length;k++)p.array[k]=scalar();
+   p.needsUpdate=true;
+   g.computeVertexNormals()
+  }
+ }
+}
+
+</script>
+<script>function counterTake(time,scale){
+ const {t:s,dx}=counterBlocking(time);
+ const walk=Math.max(...[[5,9.2],[13,18.8],[22,23.9],[27.1,31.6]].map(
+  ([start,end])=>ease(s,start,start+.26)-ease(s,end-.26,end)));
+ const phase=(s<9.2||s>27.1?1:-1)*dx/(.91*scale);
+ return {walk,key:walk?'serve':'pour',u:walk?phase-Math.floor(phase):
+  s<5?ease(s,0,4.1):s<13?ease(s,9.2,12.55):0}
+}
+// Ease in and out of the carrying gait as she leaves each mark. Keep the
+// wrist on the handle while the legs settle. Shared by playback fallback and baker.
+function settleCounter(a,t,track){
+ const weight=counterTake(t,1).walk;
+ if(!weight||weight===1)return;
+ const b=a.rig.bones;
+ const pose=a.rig.skeleton.bones.map(j=>j.quaternion.clone()),hip=b.Hips.position.clone();
+ a.rig.reset();
+ retarget(a,'wait',0);
+ b.Head.rotation.set(0,0,0);b.Neck.rotation.y=b.Spine.rotation.y=0;
+ a.rig.skeleton.bones.forEach((j,i)=>j.quaternion.slerp(pose[i],weight));
+ b.Hips.position.lerp(hip,weight);
+ const pot=track.props.pot;
+ hold(a,-1,V(-.210,.011,-.014).applyQuaternion(pot.quaternion).add(pot.position).multiplyScalar(a.height/1.82),
+  1,pot.quaternion.clone().multiply(new T.Quaternion().setFromEuler(new T.Euler(-1.5,0,0))))
+}
+// Bellhaven owns placement and story cues. Sample the studio inside a local
 // coordinate frame so hand sockets and cloth never inherit street coordinates.
-function cityPerformers(world,U,atmosphere,surface){
+function cityPerformers(world,U,atmosphere,surface,options={}){
+ const stats={ms:0,steps:0,frames:0};
  const entries=[],reference=new T.Group(),sourceRig=createHumanoid(T,reference);
  const source={root:reference,rig:sourceRig,B:sourceRig.bones,bag:new T.Group(),helper:new T.Group()};
  const roles={Traveler:'traveler',Waitress:'waitress','Two Coffees':'engineer',
@@ -21298,7 +21401,7 @@ function cityPerformers(world,U,atmosphere,surface){
   e.tracks=new Map();
   a.root.traverseVisible(o=>shade(o,e))
  }
- function action(e,key,u){
+ function action(e,key,u,t){
   if(!e.tracks.has(key)){
    const props=group(e.stage);
    const track=makeAction(props,e.pair||[e.a],key,true);
@@ -21307,10 +21410,14 @@ function cityPerformers(world,U,atmosphere,surface){
   }
   for(const [k,c] of e.tracks)c.props.visible=k===key;
   const {track}=e.tracks.get(key);
-  track.sample(u);
+  if(e.player)e.player((e.id==='waitress'?t%32:u*period(key))*90,track.props);
+  else{
+   track.sample(u);
+   if(key==='serve')settleCounter(e.a,t,track)
+  }
   return track
  }
- function performance(e,t){
+ function performPose(e,t){
   const {a,id,pivot,study,pickup}=e,b=a.rig.bones;
   let key=e.key,u=loop(t/period(key)+entries.indexOf(e)*.173);
   if(id==='traveler'){
@@ -21322,12 +21429,7 @@ function cityPerformers(world,U,atmosphere,surface){
    key=beat>0&&beat<11?'coffees':'offer';
    u=key==='coffees'?loop(phase*.5):.46*(e.hail||0)
   }else if(id==='waitress'){
-   const s=t%32;
-   const walk=s>5&&s<9.2||s>13&&s<18.8||s>22&&s<23.9||s>27.1&&s<31.6;
-   key=walk?'serve':'pour';
-   const direction=s<9.2||s>27.1?1:-1;
-   u=walk?loop(direction*(pivot.position.x-e.x)/(.91*e.scale)):
-    s<5?ease(s,0,4.1):s<13?ease(s,9.2,12.55):0
+   ({key,u}=counterTake(t,e.scale));
   }else if(id==='present'){
    const dir=Math.cos(t*.14+.29);
    key=study==='parcel'||Math.abs(dir)<.16?'adjust':'parcel';
@@ -21336,7 +21438,7 @@ function cityPerformers(world,U,atmosphere,surface){
    key=study==='family'?'attend':'together';
    u=key==='attend'?loop(t/6):loop(Math.sign(Math.cos(t*.195+1.6))*(pivot.position.x-e.x)/1.86)
   }
-  const track=action(e,key,u);
+  const track=action(e,key,u,t);
   if(id==='waitress'&&track.props.stream?.visible){
    const stream=track.props.stream;
    const cup=V(e.x+.57+(t%32>5?3.94:0),e.y+1.034,e.z-.36);
@@ -21375,11 +21477,15 @@ function cityPerformers(world,U,atmosphere,surface){
   }
   if(render)poseDigits(a,key,u,false)
  }
- function sample(e,t,perform=performance){
+ function sample(e,t,perform=performPose){
   const members=e.pair||[e.a],delta=t-e.last;
-  const reset=delta<0||delta>.15;
-  const n=reset?1:Math.max(1,Math.min(5,Math.ceil(delta*90)));
-  const dt=reset?1/90:delta/n;
+  const start=options.profile?performance.now():0;
+  const reset=delta<0||delta>.5;
+  if(options.baked===false)e.player=undefined;
+  const clip=options.baked!==false&&typeof counterCache!=='undefined'&&counterCache[e.id];
+  if(clip&&e.player===undefined)e.player=counterPlayer(e.a,clip);
+  const n=reset||e.player?1:Math.max(1,Math.min(options.mobile?1:2,Math.ceil(delta*90-1e-6)));
+  const dt=reset?1/90:Math.min(1/60,delta/n);
   // Props use world-space grip queries in the studio. Temporarily detach
   // from the placement transform for both the IK and the fabric solve.
   e.stage.removeFromParent();e.stage.updateMatrixWorld(true);
@@ -21387,16 +21493,22 @@ function cityPerformers(world,U,atmosphere,surface){
    for(let i=n-1;i>=0;i--){
     for(const a of members){a.rig.reset();a.root.position.setScalar(0);a.root.rotation.set(0,0,0)}
     const {key,u,track}=perform(e,t-i*dt);
-    for(const a of members)finish(a,key,u,track,dt||1/90,reset,i===0);
+    if(e.player)poseDigits(e.a,key,u,false);
+    else for(const a of members)finish(a,key,u,track,dt||1/90,reset,i===0);
     e.stage.userData.take=key
    }
   }finally{e.pivot.add(e.stage)}
+  if(options.profile){
+   stats.ms+=performance.now()-start;
+   if(!e.player)stats.steps+=n*members.length
+  }
   e.last=t;
   e.pivot.updateWorldMatrix(true,true);
   for(const a of members)a.space.copy(a.rig.bones.Chest.matrixWorld).invert()
  }
  function update(view){
   if(typeof atelierMeshes==='undefined')return;
+  if(options.profile)stats.frames++;
   const t=U.clock.value;
   view.updateMatrixWorld();
   frustum.setFromProjectionMatrix(projection.multiplyMatrices(view.projectionMatrix,view.matrixWorldInverse));
@@ -21422,7 +21534,8 @@ function cityPerformers(world,U,atmosphere,surface){
    bounds.center.copy(pivot.position);bounds.center.y+=height*.5;bounds.radius=height;
    const d=view.position.distanceTo(bounds.center);
    const pixels=height*U.res.value*.5*view.projectionMatrix.elements[5]/Math.max(1,d);
-   const active=(!actor||actor.root.visible)&&frustum.intersectsSphere(bounds)&&pixels>(e.live?19:25)&&d<95;
+   const minimum=options.mobile&&actor&&!e.study&&!e.pickup?[46,36,25][options.quality??1]:25;
+   const active=(!actor||actor.root.visible)&&frustum.intersectsSphere(bounds)&&pixels>minimum*(e.live ? .76 : 1)&&d<95;
    pivot.visible=e.live=active;
    if(child)child.live=active;
    if(!active)continue;
@@ -21441,7 +21554,8 @@ function cityPerformers(world,U,atmosphere,surface){
     item.lightRig.edge.value=.42+1.04*U.lights.value;
     item.lightRig.fill.value=.63+.36*U.lights.value
    }
-   if(t-e.last>=(pixels>135?1/60:1/24)-1e-5||t<e.last||e.study!==e.previous||e.hail!==e.previousHail){
+   const rate=options.mobile?(pixels>135||e.study?30:pixels>75?20:12):pixels>135?60:24;
+   if(t-e.last>=(e.player&&pixels>100?1/90:1/rate)-1e-5||t<e.last||e.study!==e.previous||e.hail!==e.previousHail){
     e.previousHail=e.hail;
     sample(e,t);e.previous=e.study
    }
@@ -21461,6 +21575,7 @@ function cityPerformers(world,U,atmosphere,surface){
    prepare(walker);
    walker.pivot.scale.setScalar(walker.scale);
   }
+  if(t>=walker.last&&t-walker.last<1/(options.mobile?30:60)-1e-5)return;
   actor.updateWorldMatrix(true,false);
   walker.pivot.updateWorldMatrix(true,false);
   const inv=walker.pivot.matrixWorld.clone().invert();
@@ -21496,6 +21611,10 @@ function cityPerformers(world,U,atmosphere,surface){
    rider.lightRig.keyDir.value.set(.8,.6,0);
    rider.lightRig.fill.value=.52;rider.lightRig.edge.value=.48
   }
+  if(Number.isFinite(rider.last)){
+   rider.a.rig.bones.Head.rotation.copy(head.rotation);
+   return true
+  }
   sample(rider,U.clock.value,({a})=>{
    sitDown(a,1);
    a.rig.bones.Head.rotation.copy(head.rotation);
@@ -21503,7 +21622,20 @@ function cityPerformers(world,U,atmosphere,surface){
   });
   return true
  }
- return {place,attach,update,driver,passenger,entries}
+ function report(){
+  const visible=entries.filter(e=>e.live),frames=Math.max(1,stats.frames);
+  const text=' · '+visible.length+' cast ('+visible.filter(e=>e.player).length+' baked) · '+
+   (stats.ms/frames).toFixed(1)+' ms pose · '+(stats.steps/frames).toFixed(1)+' live steps';
+  stats.ms=stats.steps=stats.frames=0;
+  return text
+ }
+ function configure(settings){
+  if('baked' in settings&&settings.baked!==options.baked){
+   for(const e of entries)if(e.player||e.id==='waitress'||e.id==='reader'||e.id==='patron')e.last=-Infinity
+  }
+  Object.assign(options,settings)
+ }
+ return {place,attach,update,driver,passenger,entries,report,configure}
 }
 
 </script>
@@ -22025,8 +22157,10 @@ function garment(name,rows,sides,power,fold){
  return tailor(rows,false,sides,power,fold)
 }
 function updateFigureDetail(){
- for(const actor of cast)actor.prepare(renderer,view);
+ // Resolve the current camera before rendering any fallback shadow maps.
+ for(const actor of cast)actor.root.visible=!actor.absent;
  company?.update(view);
+ for(const actor of cast)actor.prepare(renderer,view);
  updateBreath();
  // Project an adult's height at the nearest edge of each local batch.
  // Hysteresis avoids swapping meshes repeatedly while easing to a stop.

@@ -1669,7 +1669,7 @@ function principalFigure(T,scene,shader,U,tailor,ink,role,x,y,z,height,yaw,lamp)
   try{renderer.render(root,key);shadow.value=1}
   finally{root.overrideMaterial=null;renderer.setRenderTarget(null)}
  }
- return {role,root,pose:actor.pose,prepare(renderer,view){if(this.absent)root.visible=false;else if(this.performer?.live)root.visible=true;else prepare(renderer,view)}}
+ return {role,root,pose:actor.pose,prepare(renderer,view){if(this.absent)root.visible=false;else if(!this.performer?.live)prepare(renderer,view)}}
 }
 
 // Plates 02–06. Rows are [height, width, depth, forward, lateral] in the
@@ -1916,25 +1916,9 @@ function streetRig(T,role,root,form,bind,ink,x,y,z,yaw,scale){
  // pour and the gaze changes direction a beat ahead of the feet.
  const spout=new T.Vector3(),cup=new T.Vector3(),vertical=new T.Vector3(0,1,0),inverse=new T.Quaternion();
  function serve(time){
-  const t=time%32;
-  const ramp=(a,b)=>smooth(t,a,b);
-  const beat=(a,b,c,d)=>ramp(a,b)-ramp(c,d);
-  const next=beat(5,9.2,13,18.8),urn=beat(13,18.8,22,23.9);
-  const till=beat(22,23.9,27.1,31.6);
-  const offset=3.94*next-1.96*urn-3.93*till;
-  const going=beat(4.65,5.52,8.67,9.4)+beat(26.9,27.7,31,31.76);
-  const back=beat(12.7,13.5,18.2,19.04)+beat(21.82,22.53,23.49,24.09);
-  const walk=going+back,step=offset*5.62;
-  const pour=beat(.64,1.39,2.65,3.31)+beat(9.45,10.08,11.3,11.96);
-  const talk=beat(3.15,3.62,4.55,4.96);
-  const fill=beat(18.88,19.57,21,21.64),ring=beat(24.07,24.57,26.46,26.98);
-  const nod=talk*(.5-.5*Math.cos(7.4*(t-3.15)));
-  const forward=.14*walk-.096*pour-.225*fill;
-  const reach=.186*pour+.15*fill;
-  root.position.set(x+offset+reach,y+.014*walk*Math.sin(step)**2,z+forward);
-  const towardUrn=beat(18.2,19.04,21.82,22.53);
-  const towardTill=beat(23.49,24.09,26.9,27.7);
-  root.rotation.y=yaw-.52*going+2.52*back+1.74*towardUrn+1.02*towardTill;
+  const {t,walk,step,pour,talk,fill,ring,nod,forward,reach,back,going,dx,dz,turn}=counterBlocking(time);
+  root.position.set(x+dx,y+.014*walk*Math.sin(step)**2,z+dz);
+  root.rotation.y=yaw+turn;
   torso.rotation.x=.035+.092*pour+.044*nod+.06*ring;
   torso.rotation.z=.019*walk*Math.sin(step);
   head.rotation.x=.082+.18*pour+.11*nod+.23*ring+.019*Math.sin(t*2*Math.PI/4);
@@ -2543,4 +2527,27 @@ function highwaySigns({T,U,scene,shape,shader,beam,iron,snow,lit}){
   g.fillStyle=shade;g.fillRect(0,0,1000,H)
  },.79);
  town.solids.owner=prior
+}
+
+// Both the offline bake and the street rig follow these counter marks.
+function counterBlocking(time){
+ const t=time%32;
+ const ramp=(a,b)=>{const u=Math.max(0,Math.min(1,(t-a)/(b-a)));return u*u*(3-2*u)};
+ const beat=(a,b,c,d)=>ramp(a,b)-ramp(c,d);
+ const next=beat(5,9.2,13,18.8),urn=beat(13,18.8,22,23.9);
+ const till=beat(22,23.9,27.1,31.6);
+ const offset=3.94*next-1.96*urn-3.93*till;
+ const going=beat(4.65,5.52,8.67,9.4)+beat(26.9,27.7,31,31.76);
+ const back=beat(12.7,13.5,18.2,19.04)+beat(21.82,22.53,23.49,24.09);
+ const walk=going+back,step=offset*5.62;
+ const pour=beat(.64,1.39,2.65,3.31)+beat(9.45,10.08,11.3,11.96);
+ const talk=beat(3.15,3.62,4.55,4.96);
+ const fill=beat(18.88,19.57,21,21.64),ring=beat(24.07,24.57,26.46,26.98);
+ const nod=talk*(.5-.5*Math.cos(7.4*(t-3.15)));
+ const forward=.14*walk-.096*pour-.225*fill;
+ const reach=.186*pour+.15*fill;
+ const towardUrn=beat(18.2,19.04,21.82,22.53);
+ const towardTill=beat(23.49,24.09,26.9,27.7);
+ const turn=-.52*going+2.52*back+1.74*towardUrn+1.02*towardTill;
+ return {t,walk,step,pour,talk,fill,ring,nod,forward,reach,back,going,dx:offset+reach,dz:forward,turn}
 }
