@@ -177,7 +177,7 @@ body:not(.controls) #ticket,body:not(.controls) #pauseKey,.editing #ticket,#tick
 </aside>
 <div id="erasure" hidden></div>
 
-<canvas id="view"></canvas><output id="build" data-version="d66c3796"></output>
+<canvas id="view"></canvas><output id="build" data-version="4d0561c1"></output>
 <div id="dash" hidden>
 <svg aria-hidden="true" viewBox="0 0 1280 192" preserveAspectRatio="none">
  <defs>
@@ -4417,12 +4417,12 @@ function makeCab(town){
  // Bellhaven has wide sidewalks, narrow service lanes and rigid bridge rails.
  function limit(r){return r.bridge?5.75:r.alley?5.4:r.name==='Oak Ter'?9.65:r.wharf?9.8:10.55}
  let x,z,yaw,speed,wheel,link,spin,depth;
- let contact,rebound,cooldown=0,frontSide=0,rearSide=0;
+ let contact,rebound,cooldown=0,brush=0,frontSide=0,rearSide=0;
  let writtenOff=false,front=0,rear=0,checkpoint,sinking=null,release=false;
  const outside=(x,z)=>Math.max(Math.abs(x),Math.abs(z))>1785;
  function save(){checkpoint={x,z,yaw,link,front,rear,frontSide,rearSide}}
  function reset(){
-  contact=null;cooldown=0;
+  contact=null;cooldown=brush=0;
   impact=powered=release=false;downMode=sinking=null;depth=0;stop()
  }
  function jump(name){
@@ -4503,6 +4503,7 @@ function makeCab(town){
   impact=false;
   controls(keys,dt);
   cooldown-=dt;
+  brush-=dt;
   const stalled=town.events?.stalled;
   const gas=!stalled&&keys.has('ArrowUp'),reverse=!stalled&&(keys.has('r')||downMode==='reverse');
   const brake=keys.has('Space')||downMode==='brake';
@@ -4546,6 +4547,36 @@ function makeCab(town){
   const course=heading-(race?.s.drift||0)+(rebound?rebound.angle+rebound.kick:0);
   if(rebound)slip=speed*Math.sin(heading-course);
   let px=x+travel*Math.cos(course),pz=z+travel*Math.sin(course);
+  // Carry forward motion along the alley instead of bouncing off the
+  // end cap of each wall or bin. Only countersteer while actually rubbing.
+  const lane=race?.serviceLane(px,pz);
+  const rub=lane&&speed>0&&Math.cos(course)>.08&&alleyContact(lane,px,pz,heading);
+  if(rub){
+   const into=Math.max(0,Math.sign(rub)*Math.sin(course));
+   if(brush<=0&&speed>2){
+    cab.onImpact?.('wall',Math.min(.52,speed*(.011+.022*into)),Math.min(.42,into));
+    speed*=.98-.09*into
+   }
+   brush=.26;
+   rebound=null;
+   const state=race.s,angle=Math.atan2(Math.sin(heading),Math.cos(heading));
+   const pull=dt*Math.min(speed*.54,3.8);
+   heading+=clamp(-angle,-pull,pull);
+   const damp=Math.exp(-dt*17);
+   state.drift*=damp;state.swing*=damp;state.yawRate*=damp;
+   const edge=alleyContact(lane,px,pz,heading);
+   if(edge){
+    pz-=edge;
+    // Project onto the rounded corner without gaining speed. A driver
+    // who enters wide follows the curve over several wheel steps.
+    const step=Math.hypot(px-x,pz-z);
+    if(step>travel){
+     px=x+(px-x)*travel/step;
+     pz=z+(pz-z)*travel/step
+    }
+   }
+   impact=true
+  }
   const dir=Math.sign(speed),u=dir*Math.cos(heading),v=dir*Math.sin(heading);
   const box=town.solids?.hit(px,pz,heading);
   const other=town.traffic?.contact(px,pz,heading);
@@ -4612,10 +4643,11 @@ function makeCab(town){
   }
   if(outside(px,pz)){speed=wheel=0;impact=true;return}
   const road=nearest(px,pz);
-  const nextDepth=snow(road);
+  // The ploughed apron is wider than the ordinary service road.
+  const nextDepth=lane?0:snow(road);
   if(nextDepth>depth&&!field)speed*=Math.exp(-(.24+.85*pack)*(nextDepth**2-depth**2));
   depth=nextDepth;
-  impact=!!object;x=px;z=pz;yaw=heading;
+  impact=!!object||!!rub;x=px;z=pz;yaw=heading;
   const shore=town.water?.(x,z);
   if(shore){
    cab.onImpact?.('water',1);
@@ -11210,6 +11242,49 @@ const serviceFronts=[
 // Splay the first pair of buildings. All attached trim, masonry and
 // collision boxes use the same local axes down to the first party wall.
 const alleyMouth={begin:14.5,half:5.65,extra:2.8,throat:36};
+// A tire sliding down the service lane should feel one edge, even where
+// two lots step in or a skip sticks out. Keep the original solid footprints
+// for the camera, pedestrians and the last check against body penetration.
+const alleySides=serviceFronts.map(rows=>rows.map(lots=>{
+ const end=lots[0][0],width=Math.min(...lots.map(l=>l[1]))-.06;
+ const bins=lots.filter(l=>l[7]).map(l=>({x:l[7],width:l[1]-.96}));
+ const {begin,half:mouth}=alleyMouth;
+ const slope=(mouth-.09-width)/(end-begin);
+ return (x,length)=>{
+  const nose=x+length;
+  // Round off the exposed corner before the first brick pier. The
+  // far bumper leads on the taper, either bumper can brush a skip.
+  if(nose<end){
+   const flare=Math.max(0,begin-nose);
+   return mouth+(begin-nose)*slope-.09+.126*flare*flare
+  }
+  let edge=width;
+  for(const bin of bins){
+   const gap=Math.abs(bin.x-x)-length-1.1;
+   if(gap>=5)continue;
+   const t=Math.max(0,gap/5);
+   edge=Math.min(edge,bin.width+(width-bin.width)*t*t*(3-2*t))
+  }
+  return edge
+ }
+}));
+
+function serviceLaneAt(lanes,x,z){
+ for(const lane of lanes){
+  if(x>=lane.a+4&&x<=lane.x-11&&Math.abs(z-lane.b)<=9)return lane
+ }
+}
+function alleyContact(lane,x,z,heading){
+ const along=x-lane.a,across=z-lane.b;
+ const c=Math.abs(Math.cos(heading)),s=Math.abs(Math.sin(heading));
+ const length=2.38*c+1.01*s,width=1.01*c+2.38*s;
+ const side=across<0?-1:1;
+ const rows=alleySides[lane.a===0?1:0];
+ const edge=rows[side>0?1:0](along,length);
+ const depth=Math.abs(across)+width-edge;
+ return side*Math.max(0,depth)
+}
+
 function dressAlleys({shape,beam,solids,iron,lit,pool,core},run){
  run.sconces=[];
  for(const r of run.roads.filter(r=>r.alley))for(const side of [-1,1]){
@@ -11725,31 +11800,6 @@ function buildRunwaySet({T,shape,beam,lamps,ground,lit,branch},run){
   }
   solids.owner=null
  }
- // Art Deco street standards with staggered banks of opal glass at the
- // far curb of each turn. The trailing edge leads the eye into the exit.
- for(const r of run.roads.slice(2)){
-  if(r.alley)continue; // Neon blades take the place of the opal standards.
-  const prev=run.roads[run.roads.indexOf(r)-1];
-  for(const side of [-1,1]){
-   // On narrow streets a single fixture shares the corner with the shop.
-   if((r===run.roads[2]||r===run.roads.at(-1))&&side===Math.sign(prev.turn))continue;
-   const offset=9.83;
-   const [x,z]=run.at(r.crossing,side*offset),y=ground(z);
-   solids.feed=town.events.feed(x,z);
-   loose('lamp',x,z,.28,.28,y,5.33,.2);
-   shape(x,y+2.19,z,.19,4.45,.19,iron,0,'tank');
-   shape(x,y+.55,z,.39,1.1,.39,iron,0,'tank');
-   for(let k=-1;k<=1;k++){
-    const u=x-r.dz*k*.34,v=z+r.dx*k*.34,h=4.65-.36*Math.abs(k);
-    shape(u,y+h-.62,v,.347,.91,.347,iron);
-    shape(u,y+h,v,.275,1.15,.275,lit(68));
-    shape(u,y+h+.63,v,.32,.092,.32,iron);
-    // Turn the leading filaments toward the approaching driver.
-    core(u-.2*prev.dx-.18*r.dx,y+h,v-.2*prev.dz-.18*r.dz,1.57,k*6)
-   }
-   pool(x,y+4.25,z)
-  }
- }
  dressAlleys({shape,beam,solids,iron,lit,pool,core},run);
  // Snow picks out the worn edges of the service steps. The wheel model
  // follows the same rise and run, so these stay out of the wall colliders.
@@ -11877,13 +11927,14 @@ function nightSigns(T,scene,U,deck,run){
    mesh.visible=Math.abs(t-s.distance)<94;
    if(!mesh.visible)continue;
    const corner=name==='vera'||name==='bar';
-   const seconds=name==='diver'?.34:corner?.15:.57;
-   const tick=Math.floor((s.time+Math.abs(x)*.19)/seconds);
-   const frame=s.reduced?0:tick%frames.length;
+   // A single throw of the switch as we approach. The blade takes
+   // over when the last bulb on the wire reaches the mouth of the lane.
+   const ahead=t-s.distance,dist=Math.abs(ahead);
+   const opening=corner?42:38,travel=corner?24:27;
+   const progress=T.MathUtils.smoothstep(opening-ahead,0,travel);
+   const frame=s.reduced?0:Math.min(frames.length-1,Math.floor(progress*frames.length));
    art.value=frames[frame];
-   // The chase is confined to the arrow shaft. Its outline never blinks out.
-   power.value=run.club(x,z,t)*(corner?1.68:1.19);
-   const dist=Math.abs(t-s.distance);
+   power.value=run.club(x,z,t)*(corner?1.28+.62*progress:1.19);
    if(power.value&&dist<63&&count<slots.length){
     slots[count++].set(x,mesh.position.y,z,power.value*(1-T.MathUtils.smoothstep(dist,33,63)))
    }
@@ -11896,7 +11947,7 @@ function nightSigns(T,scene,U,deck,run){
 const crest={strike:1.05,cut:2.56,end:5.6,lamp:20.5};
 const chaseLimit=68,catchUp=4;
 const parkTread=.88,parkFlights=[[-324,14],[-251,12],[-223,9]];
-const cornerLamps=12.3,parkGate=-347;
+const parkGate=-347;
 const arrivalShot={cut:1.32,retry:4.1};
 // Seen across the river from Union Station. The last live circuit is the
 // beacon on the ridge, after the waterfront and downtown have gone dark.
@@ -11914,9 +11965,9 @@ function midnightRun(){
  for(const [i,r] of roads.entries()){
   const n=roads[i+1];
   r.turn=n?r.dx*n.dz-r.dz*n.dx:0;
-  // The first two crossings use the struck post and the iron park arch.
-  // Opal lamps, projecting neon and shopfronts mark the remaining exits.
-  r.crossing=i===0?crest.lamp:i===1?r.start+parkGate-r.b:r.start+cornerLamps;
+  // The struck lamp, park arch, alley blades and first streetlight
+  // around each corner carry the relay. No extra fixtures in the lane.
+  r.crossing=r.start+(i===0?crest.lamp:r.field?parkGate-r.b:r.alley?11.8:15);
   r.clearance=r.alley?4.55:r.field?3.8:3.35
  }
  function at(s,side=0){
@@ -11935,9 +11986,22 @@ function midnightRun(){
   }
   return best<radius*radius?s:null
  }
+ // The nearest city pole at each street exit belongs on the far curb
+ // where its shade is visible around the corner. Reuse the grid pole
+ // and its collider, with the bulb exactly abeam of the relay.
+ function exitLamp(x,z,dx,dz){
+  for(let i=2;i<roads.length;i++){
+   const r=roads[i],prev=roads[i-1];
+   const alignment=dx*r.dx+dz*r.dz;
+   if(r.alley||Math.abs(alignment)<.99)continue;
+   const t=project(r,x,z);
+   if(Math.abs(t-r.crossing)>7||Math.abs((x-r.a)*r.dz-(z-r.b)*r.dx)>1)continue;
+   return {along:(r.crossing-t)*alignment,side:Math.sign(prev.dz*dx-prev.dx*dz)}
+  }
+ }
  // A closest-point projection folds the street beyond a turn back onto
  // the corner. Cut those circuits in world space before assigning a pulse.
- // Leave the receiving curb (including the crossing standards) powered.
+ // Leave the receiving curb powered.
  function wrongWay(x,z){
   for(let i=0;i<roads.length-1;i++){
    const r=roads[i],n=roads[i+1],u=x-r.x,v=z-r.z;
@@ -11963,6 +12027,8 @@ function midnightRun(){
   return feed
  }
  const [x,z]=at(0,roads[0].lane),spawn={x,z,dx:roads[0].dx,dz:roads[0].dz};
+ const alleys=roads.filter(r=>r.alley);
+ const serviceLane=(x,z)=>serviceLaneAt(alleys,x,z);
  const s={phase:'ready',age:0,prelude:0,pulse:0,flash:0,behind:0,offRoute:0,relay:null,passed:-1,contact:0,time:0,index:0,distance:0,yawRate:0,drift:0,swing:0,blackout:-42,height:0,pitch:0,arc:0,landing:0,reason:''};
  function phase(name){s.phase=name;s.age=0}
  function begin(skip=false){
@@ -11976,11 +12042,11 @@ function midnightRun(){
   const since=s.prelude-crest.strike;
   if(since<0)return;
   s.flash=s.reduced?0:clamp(1-since/.38)**3;
-  s.pulse=clamp(since/.26)*(.5+.5*Math.cos((since-.42)*Math.PI*1.08))**2;
+  s.pulse=clamp(since/.26)*(s.reduced?.6:(.5+.5*Math.cos((since-.42)*Math.PI*1.08))**2);
   if(s.phase==='intro'&&s.prelude>=crest.end)phase('waiting')
  }
  function lose(reason,p,speed){
-  s.failure={x:p.x,z:p.z,speed,crane:crane(),look:lookAhead()};
+  s.failure={x:p.x,z:p.z,speed,crane:crane(),look:lookAhead(),tracking:tracking(p)};
   s.reason=reason;phase('lost')
  }
  // The last live load is the cab itself. Keep the headlights, roof sign,
@@ -12026,8 +12092,8 @@ function midnightRun(){
  function remaining(){return leg().end-s.distance}
  // Once the player banks a lead the outage follows, even after a spin.
  function front(){return Math.max(s.blackout,(s.time-2.3)*length/(chaseLimit-2.3)-16*clamp(1-s.time/8))}
- // A clean crossing trips one relay per street. The answer runs through
- // the actual lights downstream. Misses leave the ordinary route pulse on.
+ // A clean crossing closes one relay. Keep the answer at the fitting
+ // just overhead, so it never sends a second wave down the street.
  function cross(p,speed,lastDistance){
   const r=leg(),t=r.crossing;
   if(s.index<=s.passed||lastDistance>=t||s.distance<t)return;
@@ -12039,44 +12105,58 @@ function midnightRun(){
  function response(t){
   if(!s.relay||s.phase!=='go')return 0;
   const age=s.time-s.relay.time;
-  if(age>1.35)return 0;
-  const reach=t-s.relay.t;
-  if(reach< -5||reach>106)return 0;
-  const hit=clamp(1-Math.abs(reach-90*age)/19);
-  return hit*hit*clamp((1.35-age)*3)*(s.reduced?.95:3.65)
+  if(age>.44||s.reduced||Math.abs(t-s.relay.t)>1.15)return 0;
+  return 1.24*(1-age/.44)**2
  }
- // The standards are on their own branch. Hold it while the
+ // The crossing fixtures are on their own branch. Hold it while the
  // cab recovers, even if the fuse on the rest of the street has blown.
  function crossingAt(t){
   for(let i=s.index;i<=s.index+1&&i<roads.length;i++){
    const r=roads[i];
    if(Math.abs(t-r.crossing)<1.15&&
-     (s.passed<i||s.relay?.index===i&&s.time-s.relay.time<.27))return r
+     (s.passed<i||s.relay?.index===i&&s.time-s.relay.time<.44))return r
   }
  }
  function blown(t){return t<=front()+59&&!crossingAt(t)}
- // Three sweeps run from the far curb to the blade. Drive them by
- // approach distance so braking stretches the final few flashes.
+ // One pass across the wire, then the receiving curb holds the light.
+ // Tying it to distance lets a driver pause to read the intersection.
  function sweep(turn){
   const d=turn-s.distance;
-  if(s.phase!=='go'||d>76||d<10||s.reduced)return -2;
-  return ((76-d)%22)/9.5-1.07
+  if(s.phase!=='go'||d>65||d<29||s.reduced)return -2;
+  return (65-d)/17-1.06
  }
  function chaseBulb(turn,u){
   const head=sweep(turn);
   const d=turn-s.distance;
-  // The last lamps hold the direction between passes and under braking.
-  const tip=clamp((u-.38)/.62)**2*clamp((80-d)/24)*clamp((d+6)/12);
-  if(head===-2)return .14+1.9*tip;
+  const tip=clamp((u-.23)/.77)**2*clamp(((s.reduced?78:46)-d)/16)*clamp((d+6)/12);
+  if(head===-2)return .11+2.5*tip;
   const delta=head-u;
-  return .09+1.4*tip+7.2*clamp(1-Math.abs(delta)/.17)**2+
-   (delta>0?1.6*Math.exp(-delta*5):0)
+  return .11+2.5*tip+5.2*clamp(1-Math.abs(delta)/.22)**2+
+   (delta>0?.94*Math.exp(-delta*4):0)
  }
- // Signs and service lamps hold their pilot current after the chase bulbs
- // blow. They still respond to a clean crossing and the block-wide outage.
+ // Distances from each corner to particular fittings, in sightline order.
+ // Crest pendant / suspended star, park lanterns, parked headlights,
+ // service doors, then the last row of garlands on the station canopy.
+ const calls=[[57.1,87.6,130.1],[49,86,130],[41.7,73.8],[],
+  [44,87,118],[42,70],[35,69,115],[45,76.7,106],[55,100.5]];
+ function beckon(t){
+  const r=leg(),along=t-r.start;
+  if(along<0||along>r.end-r.start||s.reduced)return 0;
+  for(const fixture of calls[s.index]){
+   if(Math.abs(fixture-along)>.62)continue;
+   // Ease up while still visible through the snow, then let the cab
+   // pass through steady light. Keep the intersection free for its wire.
+   const ahead=r.start+fixture-s.distance;
+   const u=clamp(1-Math.abs(ahead-38)/14);
+   const room=r.turn?clamp((remaining()-65)/11):1;
+   return room*u*u*(3-2*u)
+  }
+  return 0
+ }
+ // The red district keeps a steady pilot current under the route.
  function club(x,z,t=locate(x,z)){
   if(s.phase==='lost')return outage(x,z);
-  return s.phase==='go'?.91+.14*Math.min(2.5,light(t)):1
+  return s.phase==='go'?1.01+.63*beckon(t)+.24*response(t):1
  }
  function light(t,lateral=0){
   if(s.phase==='lost')return 0;
@@ -12085,28 +12165,24 @@ function midnightRun(){
   if(s.phase==='intro'||s.phase==='waiting'){
    const since=s.prelude-crest.strike;
    if(since<0)return .62-.52*clamp(1+since/.32);
-   // An echo leaves the struck mast and runs downhill along Crest.
+   // A single echo leaves the struck mast. Only that post keeps
+   // beckoning if the driver waits after the opening shot.
    const d=t-crest.lamp;
    const echo=since-.42-(d+.3*lateral)/51;
-   const wave=echo<-.35||d<0||d>160?0:clamp(.5+.5*Math.cos(echo*Math.PI*1.08))**4;
+   const wave=echo<-.35||echo>.5||d<0||d>160||s.reduced?0:clamp(.5+.5*Math.cos(echo*Math.PI*1.08))**4;
    const rise=clamp(1-Math.abs(d)/5);
-   return .13+rise*(s.flash*2.4+s.pulse*1.28)+wave*clamp(d/19)*clamp(since*2)*(s.reduced?.65:1.8)
+   return .13+rise*(s.flash*2.4+s.pulse*1.28)+wave*clamp(d/19)*clamp(since*2)*1.6
   }
-  // The visible failure runs ahead of the relay that kills the engine.
-  // Keep the actual bulbs dark after they break.
-  if(crossingAt(t)){
-   const pulse=.5+.5*Math.cos(s.time*4.45);
-   return 1.25+(s.reduced?.51:1.75)*pulse*pulse+response(t)
+  const gate=crossingAt(t);
+  if(gate){
+   const d=gate.start-s.distance;
+   const handoff=gate===leg()?1:clamp((45-d)/18);
+   return 1.06+.96*handoff+response(t)
   }
-  const line=front();
-  const d=t-line;
-  if(d<0)return 0;
-  const pulse=Math.max(0,Math.cos(.094*(t+lateral)-s.time*5))**4;
-  const lead=clamp(1-Math.abs(t-s.distance-43)/90);
-  // The nearest circuits sputter and die ahead of the actual cutoff.
-  const flicker=s.reduced?.45:.5+.5*Math.cos(15*s.time+.31*t);
-  return (d>59?response(t):0)+clamp((d-22)/30)*(.18+lead*(.84+3.1*pulse))+
-   3.4*clamp(1-Math.abs(d-61)/14)*flicker**3
+  const d=t-front();
+  if(d<=59)return 0;
+  const near=clamp((109-Math.abs(t-s.distance))/50);
+  return clamp((d-59)/5)*(.25+.48*near+2.47*beckon(t))
  }
  // Turn the velocity vector directly. Body yaw is a damped spring around
  // that course, so lifting or countersteering throws the tail back across.
@@ -12135,11 +12211,26 @@ function midnightRun(){
  }
  function lookAhead(){
   const d=remaining();
-  const u=clamp((43-d)/28)*clamp(d/15);
-  return leg().turn*(s.index===0?.202:.138)*u*u*(3-2*u)
+  const u=clamp((52-d)/35)*clamp(d/17);
+  return leg().turn*(s.index===0?.21:leg().alley?.113:.17)*u*u*(3-2*u)
+ }
+ const ease=t=>{t=clamp(t);return t*t*(3-2*t)};
+ // The boom clears the corner before moving in under the fire escapes.
+ // Lay back at the lip so the cab can rise against the far wall, then
+ // catch up over the landing. Open up for the canopy on the final leg.
+ function tracking(p){
+  const r=leg(),along=s.distance-r.start,d=remaining();
+  const alley=r.alley?ease((along-9)/29)*ease((d-15)/32):0;
+  const station=!r.turn?ease((along-23)/67):0;
+  let jump=0;
+  for(const j of jumps)if(j.index===s.index){
+   const delta=s.distance-j.lip;
+   jump=Math.max(jump,ease((delta+13)/23)*ease((39-delta)/21)*j.height/1.26)
+  }
+  const settle=s.arc>0?s.landing*Math.sin((1-s.arc/.26)*Math.PI):0;
+  return {alley,jump,station,settle,offset:r.alley?p.z-r.b:0}
  }
  function crane(){
-  const ease=t=>{t=clamp(t);return t*t*(3-2*t)};
   // Distance cues straddle the road switch so the boom stays up through the apex.
   const arch=(at,before,after)=>ease((s.distance-at+before)/(before-7))*ease((at+after-s.distance)/(after-4));
   let height=0;
@@ -12227,10 +12318,14 @@ function midnightRun(){
    return outage(f.x,f.z)
   }
   if(s.phase==='won')return 1;
+  if(f.ember&&s.phase==='go'){
+   const glow=.47*clamp((f.runAt-front()-23)/27);
+   return Math.max(glow,Math.min(2.1,light(f.runAt)))
+  }
   if(!f.mobile&&s.phase==='go'&&f.runAt!=null&&blown(f.runAt))return 0;
   return f.runAt==null?(s.phase==='go'?.45:1):Math.min(2.1,light(f.runAt))
  }
- return {s,spawn,roads,jumps,strings,hang,fixtures:[],response,blown,club,sweep,chaseBulb,crane,lookAhead,length,at,locate,wrongWay,voltage,leg,remaining,front,drive,advance,begin,light,cabPower,outage,lossShot,stationShot}
+ return {s,spawn,roads,jumps,strings,hang,exitLamp,fixtures:[],response,blown,club,beckon,sweep,chaseBulb,tracking,crane,lookAhead,length,at,locate,wrongWay,voltage,leg,remaining,front,drive,advance,begin,light,cabPower,outage,lossShot,stationShot,serviceLane}
 }
 
 // Third rail of the city lighting system. Fixed spans share the street
@@ -12435,15 +12530,22 @@ function runwayScenery(T,scene,roomScene,U,deck,run){
    const b=bulbs[i];
    if(s.phase!=='go'||b.owner?.disabled||b.t==null){b.broke=null;continue}
    if(b.broke==null&&run.blown(b.t)){
-    b.broke=b.t<run.front()+57&&s.time<.1?-1:s.time;
-    if(b.broke>=0&&b.t>0&&s.time-lastPop>.14&&Math.abs(b.t-s.distance)<38){
+    // One socket spits glass. The rest of its circuit goes quietly dark.
+    b.broke=-1;
+    const gap=b.t-s.distance;
+    if(!s.reduced&&b.t>0&&gap> -10&&gap<38&&s.time-lastPop>.66&&
+       !(s.time<.1&&b.t<run.front()+57)){
+     b.broke=s.time;
      run.pop?.();lastPop=s.time
     }
    }
    if(b.broke==null)continue;
    const age=s.time-b.broke;
-   levels.setX(i,run.reduced?0:Math.max(0,1-age/.09)*11);
-   if(age>.83||run.reduced)continue;
+   // Hold a faint afterglow on the downhill span while its last
+   // filament cools. The same live feed supplies the cab reflection.
+   const ember=b.feed?.ember&&s.phase==='go'?b.feed.value:0;
+   levels.setX(i,ember+Math.max(0,1-age/.12)*6.4);
+   if(age>.83)continue;
    const [x,y,z]=b.p;
    for(let j=0;j<13&&n<capacity;j++){
     const k=i*73+j*19.17,spread=age*(1.6+j*.4);
@@ -12473,12 +12575,6 @@ function runwayScenery(T,scene,roomScene,U,deck,run){
   burst(s);
   marquees(s);
   levels.needsUpdate=true;
-  // Spill from the two approaching lamps meets on the wet lane. The
-  // shader also lights snow under the park gate. No marker geometry.
-  const road=roads[s.index],next=roads[s.index+1];
-  const target=road.crossing>=s.distance-8?road:next;
-  const spill=U.lampSpill.value;
-  spill.w=0;
   if(s.phase==='lost'){
    // Let the reflected sky die a little later than the window circuits.
    const dusk=T.MathUtils.smoothstep(s.age,outageShot.first,outageShot.ridge+.6);
@@ -12492,15 +12588,6 @@ function runwayScenery(T,scene,roomScene,U,deck,run){
    strike([],null,0);
    return
   }
-  if(target&&(s.phase==='go'||s.phase==='waiting')){
-   const d=target.crossing-s.distance,t=target.crossing;
-   if(d<65&&(s.phase==='waiting'||!run.blown(t))){
-    const [u,v]=at(t,target.lane);
-    const power=s.phase==='waiting'?s.pulse:Math.min(2.25,run.light(t)*.72);
-    const fade=Math.min(1,(65-d)/19,(8+d)/7);
-    spill.set(u,v,target.clearance,fade*(.27+power)*(target.alley?-.36:1))
-   }
-  }
   const t=Math.min(run.length,s.distance+31),[x,z]=at(t),[a,b]=at(t,7);
   if(s.phase==='intro'||s.phase==='waiting'){
    const energy=1.25*s.flash;
@@ -12513,16 +12600,15 @@ function runwayScenery(T,scene,roomScene,U,deck,run){
    U.bloom.value+=.045+.12*s.pulse+.21*energy;
    return
   }
-  // Reserve the large discharges for landings. At a junction
-  // only the local lamps flare, then the windows and signs answer.
-  const energy=run.reduced?0:s.arc*2;
+  // Reserve the large discharges for landings.
+  const energy=s.reduced?0:s.arc*s.landing*.96;
   const mast=town.events.towers[1]||[305,38,520];
   U.eventWave.value.set(x,z,0,70);
   U.eventTime.value.set(1,4,6,0);
   U.eventFlash.value.set(0,0,.38*energy,energy);
   strike([[mast,[a,deck(a,b)+22,b],.3,7,false],[[a,deck(a,b)+22,b],[x,deck(x,z)+6.4,z],.18,7,true],
    [[x,deck(x,z)+6.4,z],[a,deck(a,b)+4,b],.12,5,false]],view.position,energy,17+s.index*83+Math.floor(s.age*9),.74);
-  U.bloom.value+=.035+.09*energy+.024*run.response(s.distance+13)
+ U.bloom.value+=.035+.05*energy
  }
 }
 
@@ -12719,11 +12805,13 @@ function playRunway(run,car,world,keys,clear){
   const compression=s.arc*s.landing;
   p.jolt=reduced?0:Math.max(s.impact||0,.17*bump,compression);
   p.rush=s.phase==='go'&&!reduced?Math.min(1,Math.abs(car.speed)/28):0;
+  if(p.rush)p.tracking=run.tracking(p);
   p.crane=s.phase==='go'&&!reduced?run.crane():0;
   p.lookAhead=p.rush*run.lookAhead();
   if(s.phase==='lost'&&!p.shot&&!reduced){
    const settle=Math.exp(-s.age*2.3);
    p.rush=settle*Math.min(1,Math.abs(s.failure.speed)/28);
+   p.tracking=s.failure.tracking;
    p.lookAhead=p.rush*s.failure.look;
    p.crane=s.failure.crane*settle
   }
@@ -13027,7 +13115,6 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
  const atlas=new T.DataTexture(pixels,size*columns,pixels.length/(size*columns*2),T.RGFormat);
  atlas.magFilter=atlas.minFilter=T.LinearFilter;atlas.needsUpdate=true;
  U.curbAtlas={value:atlas};
- if(town.runway)U.lampSpill={value:new T.Vector4(0,0,1,0)};
  U.junctions={value:junctions.map((n,i)=>new T.Vector4(n.x,n.z,i,surveys[i].radius))};
  const joinIds=[];
  let endsAt=[-1,-1];
@@ -13136,12 +13223,14 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
   // Bridge lighting is mounted with the steelwork in buildRail.
   if(bridge)continue;
   for(let i=0;i<n;i++){
-   const s=(i+.5)*span-(r.along||0),side=i%2?1:-1;
+   const s=(i+.5)*span-(r.along||0);
    if(s<0||s>=len)continue;
    // Service wings replace the curb lamps inside these two blocks.
    if(town.runway&&alley&&town.runway.roads.some(r=>r.alley&&r.b===a.z&&a.x+s*dx>r.a&&a.x+s*dx<r.x))continue;
    const reach=urban?9.82:alley?5.84:7.56,h=alley?5.6:8.92;
-   const x=a.x+s*dx-side*dz*reach,z=a.z+s*dz+side*dx*reach,y=ground(z)+riverfront.lift(x,z);
+   const exit=urban&&town.runway?.exitLamp(a.x+s*dx,a.z+s*dz,dx,dz);
+   const along=s+(exit?.along||0),side=exit?.side??(i%2?1:-1);
+   const x=a.x+along*dx-side*dz*reach,z=a.z+along*dz+side*dx*reach,y=ground(z)+riverfront.lift(x,z);
    const u=x+side*dz*2,v=z-side*dx*2;
    // Hale's has a dedicated curb lamp. Keep the whole showcase clear.
    const hale=places['Hale’s'];
@@ -13252,7 +13341,7 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
  varying vec3 riverClip;
  uniform sampler2D curbAtlas;
  uniform vec4 junctions[${junctions.length}];
- ${town.runway?'uniform vec4 lampSpill;'+alleyCobbles:''}
+ ${town.runway?alleyCobbles:''}
  varying vec2 nodes;
  uniform sampler2D riverImage;
  uniform float riverWeight;
@@ -13343,6 +13432,7 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
     float paint=approach*smoothstep(.28,.79,-edgeDistance)*(1.-smoothstep(.07,.36,footprint))*(1.-smoothstep(1.,4.,stretch));
     col+=vec3(.24,.22,.169)*(line+.34*edge)*paint*(1.-snow)*(.77+.42*frost.x+.24*ripple.y);
    }
+   #ifndef NEON_ALLEY
    float across=st.x+(border-1.55)*cos(3.14159*floor(st.y));
    float along=(fract(st.y)-.5)*36.;
    // Mill Bridge has overhead pendants instead of alternating curb lights.
@@ -13385,6 +13475,7 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
    }
    float pool=exp(-sq(across/5.)-sq(along/6.));
    col+=approach*power*lights*vec3(.103,.083,.055)*(pool+.56*exp(-sq(across/.95)-sq(along/11.))*(.5+grit));
+   #endif
    if(p.x> -219.&&p.x<219.&&p.z> -17.&&p.z<137.)for(int i=0;i<4;i++){
     vec2 delta=p.xz-passing[i].xy;
     if(dot(delta,delta)>400.)continue;
@@ -13400,6 +13491,7 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
     col+=carPower[i]*vec3(.31,.217,.126)*smoothstep(1.6,3.1,along)*exp(-sq(along/10.)-sq(crossing/2.6))*(.6+mark*grit);
     col+=carPower[i]*vec3(.63,.032,.013)*streak*smoothstep(1.8,2.7,-along)*exp(-sq((axial+2.4)/4.2));
    }
+   #ifndef NEON_ALLEY
    float streak=exp(-sq((across+.15*ripple.y)/.54)-sq(along/12.));
    col+=approach*vec3(.18,.135,.074)*streak*wet*lights*power;
    if(approach<1.)for(int i=0;i<8;i++){
@@ -13408,6 +13500,7 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
     if(offset.y<4.||offset.y>10.)continue;
     col+=street[i].w*(1.-approach)*lights*vec3(.12,.095,.063)*exp(-dot(offset.xz,offset.xz)/28.);
    }
+   #endif
    col+=.088*vec3(1.)*exp(-sq((edgeDistance-.08)/.19));
    // The dedicated Hale's lamp is at the curb between grid fixtures.
    vec2 poolDelta=p.xz-vec2(-40.45,-8.);
@@ -13482,16 +13575,28 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
    }
   }
   ${town.runway?`
-  // Soft overlapping pools, broken up by wet patches and windblown snow.
-  if(lampSpill.w!=0.){
-   vec2 dp=p.xz-lampSpill.xy;
-   vec2 axis=normalize(cameraPosition.xz-lampSpill.xy+vec2(.001));
-   float crossLight=dot(dp,vec2(-axis.y,axis.x))+.14*ripple.y;
-   float reach=dot(dp,axis);
-   float pool=exp(-dot(dp,dp)/sq(lampSpill.z*1.16));
-   float sheen=exp(-sq(crossLight/.85)-sq((reach-2.)/6.4))*wet;
-   vec3 tint=lampSpill.w<0.?vec3(.52,.05,.019):vec3(.35,.275,.175);
-   col+=tint*lights*abs(lampSpill.w)*(pool*(.55+.54*grit)+.36*sheen);
+  // The chase moves or removes grid poles. Project the same live lamps
+  // as the fog pass onto the ground, including the snow beyond the curb.
+  // A wet glint runs toward the camera, disappearing on dry snow.
+  if(st.x<80.){
+   vec2 eye=cameraPosition.xz-p.xz;
+   vec2 sight=eye/max(.01,length(eye));
+   float shine=st.x>50.?0.:wet*(1.-curb);
+   for(int i=0;i<24;i++){
+    if(i>=streetCount)break;
+    vec4 src=street[i];
+    float h=src.y-p.y;
+    if(src.w<=0.||h<3.3||h>11.||(redLamps&(1u<<uint(i)))!=0u)continue;
+    vec2 offset=src.xz-p.xz-h*mastSlope[i];
+    float d2=dot(offset,offset);
+    if(d2>196.)continue;
+    float radius=.18+.4*h;
+    float beam=exp(-1.3*d2/sq(radius));
+    float reach=-dot(offset,sight);
+    float across=dot(offset,vec2(-sight.y,sight.x))+.28*ripple.y;
+    float glint=smoothstep(-.8,1.,reach)*exp(-sq(across/(.38+.027*abs(reach)))-sq((reach-3.)/5.));
+    col+=vec3(.108,.089,.064)*lights*src.w*(1.-smoothstep(10.,11.,h))*(beam+glint*shine*(.38+.65*grit));
+   }
   }
   // Break the reflected tube into narrow streaks across wet tire ruts.
   if(neon[0].w>0.)for(int i=0;i<3;i++){
@@ -13808,8 +13913,10 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
     // One neighbour has strung a line to the opposite roof. Both ends
     // follow the grade of the actual houses, even across the steep bank.
     if(side<0)opposite={t,corner:hook(9.37)};
-    else if(opposite?.t===t&&x>0&&x<30&&z> -380&&z< -310)
-     run.hang(opposite.corner,hook(9.37),.94,1.04);
+    else if(opposite?.t===t&&x>0&&x<30&&z> -380&&z< -310){
+     const wire=run.hang(opposite.corner,hook(9.37),.94,1.04);
+     if(wire)wire.ember=true
+    }
     if(style<5){
      const center=style%2?1.1:-2.5;
      run.hang(hook(-9.37),hook(center),.34+.09*style,.58+.06*style,style===1);
@@ -16696,27 +16803,38 @@ function cityCamera({T,roomScene,visibility,smoke,glazing,steam,cast,figureBatch
   view.fov=inside||p.shot?Math.max(inside?38:34,Math.atan(framing)*360/Math.PI):
    Math.min(64,Math.atan(18/(29*view.aspect))*360/Math.PI);
   const rush=ease(p.rush||0),bank=rush*(p.bank||0);
-  view.fov+=rush*17;
+  const shot=p.tracking;
+  const lane=rush*(shot?.alley||0)*ease(dx),flight=rush*(shot?.jump||0);
+  const station=rush*(shot?.station||0),settle=rush*(shot?.settle||0);
+  view.fov+=rush*17+lane*3.8+flight*2.2-station*4;
   if(framed)view.fov=2*Math.atan(Math.tan(framed*Math.PI/360)*Math.min(1.65,Math.max(1,2.39/view.aspect)))*180/Math.PI;
   // Pull in immediately at a wall and ease back out once the corner clears.
   // Follow the sliding course with the boom. Aim slightly into the turn
   // so the rear quarter comes into view while the exit stays legible.
-  const swing=-bank*.88,c=Math.cos(swing),sn=Math.sin(swing);
+  // As the lane narrows, keep the boom parallel to the brickwork.
+  // Small steering corrections can otherwise swing the eye into a bin.
+  const centre=lane?Math.atan(shot.offset*.081):0;
+  const swing=-bank*.88+lane*(bank*.88-Math.atan2(dz,dx)+centre)+
+   rush*lead*.54*(1-lane);
+  const c=Math.cos(swing),sn=Math.sin(swing);
   const ax=dx*c-dz*sn,az=dz*c+dx*sn;
   const clearance=town.solids.reach(x,z,-ax,-az,11.8);
   arm=cut||inside||p.shot?clearance:
    Math.min(clearance,arm+(11.8-arm)*(1-Math.exp(-dt*3.8)));
   // Float up and back to see the exit. Let the cab jump within the frame.
   const crane=p.crane||0;
-  const back=inside?0:Math.min(arm,11.8-3.85*rush+.53*crane),bz=z-back*az;
-  view.position.set(x-back*ax,inside?y+1.10:Math.max(deck(x-back*ax,bz)+2.62,y-grade*az*back+2.46)-rush*.77+crane-.62*rush*(p.lift||0),bz);
+  const travel=11.8-3.85*rush+.53*crane-.93*lane+1.6*flight+1.68*station;
+  const back=inside?0:Math.min(arm,travel),bz=z-back*az;
+  const boom=crane-.28*lane+.65*station-.12*settle;
+  view.position.set(x-back*ax,inside?y+1.10:Math.max(deck(x-back*ax,bz)+2.62,y-grade*az*back+2.46)-rush*.77+boom-.62*rush*(p.lift||0),bz);
   // Frame the rear tyres near the bottom even as the grade changes.
   const rearHeight=y-grade*dz*2.35-.55*rush*(p.lift||0);
   // Keep the road visible over the roof when there is very little room.
   const pitch=Math.atan2(view.position.y-rearHeight,Math.max(4.1,back-2.35))-Math.atan(Math.min(.38,.81*Math.tan(view.fov*Math.PI/360)));
   const aim=inside?y+1.28+grade*dz*9:view.position.y-(back+9)*Math.tan(pitch);
-  view.lookAt(x+(ax-.22*bank*az)*9,aim,z+(az+.22*bank*ax)*9);
-  if(bank)view.rotateZ(-bank*.125);
+  const pan=.22*bank-lane*centre*1.28;
+  view.lookAt(x+(ax-pan*az)*9,aim,z+(az+pan*ax)*9);
+  if(bank)view.rotateZ(-bank*(.145-.08*lane));
   U.chaseFX.value.set(rush*(1-.12*crane),bank,p.fadeGrid||0);
   if(lead||p.lookAhead)view.rotateY(-lead-(p.lookAhead||0));
   if(p.jolt)view.rotateX(.056*p.jolt*Math.sin(73*p.jolt));

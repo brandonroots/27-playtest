@@ -93,7 +93,6 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
  const atlas=new T.DataTexture(pixels,size*columns,pixels.length/(size*columns*2),T.RGFormat);
  atlas.magFilter=atlas.minFilter=T.LinearFilter;atlas.needsUpdate=true;
  U.curbAtlas={value:atlas};
- if(town.runway)U.lampSpill={value:new T.Vector4(0,0,1,0)};
  U.junctions={value:junctions.map((n,i)=>new T.Vector4(n.x,n.z,i,surveys[i].radius))};
  const joinIds=[];
  let endsAt=[-1,-1];
@@ -202,12 +201,14 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
   // Bridge lighting is mounted with the steelwork in buildRail.
   if(bridge)continue;
   for(let i=0;i<n;i++){
-   const s=(i+.5)*span-(r.along||0),side=i%2?1:-1;
+   const s=(i+.5)*span-(r.along||0);
    if(s<0||s>=len)continue;
    // Service wings replace the curb lamps inside these two blocks.
    if(town.runway&&alley&&town.runway.roads.some(r=>r.alley&&r.b===a.z&&a.x+s*dx>r.a&&a.x+s*dx<r.x))continue;
    const reach=urban?9.82:alley?5.84:7.56,h=alley?5.6:8.92;
-   const x=a.x+s*dx-side*dz*reach,z=a.z+s*dz+side*dx*reach,y=ground(z)+riverfront.lift(x,z);
+   const exit=urban&&town.runway?.exitLamp(a.x+s*dx,a.z+s*dz,dx,dz);
+   const along=s+(exit?.along||0),side=exit?.side??(i%2?1:-1);
+   const x=a.x+along*dx-side*dz*reach,z=a.z+along*dz+side*dx*reach,y=ground(z)+riverfront.lift(x,z);
    const u=x+side*dz*2,v=z-side*dx*2;
    // Hale's has a dedicated curb lamp. Keep the whole showcase clear.
    const hale=places['Hale’s'];
@@ -318,7 +319,7 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
  varying vec3 riverClip;
  uniform sampler2D curbAtlas;
  uniform vec4 junctions[${junctions.length}];
- ${town.runway?'uniform vec4 lampSpill;'+alleyCobbles:''}
+ ${town.runway?alleyCobbles:''}
  varying vec2 nodes;
  uniform sampler2D riverImage;
  uniform float riverWeight;
@@ -409,6 +410,7 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
     float paint=approach*smoothstep(.28,.79,-edgeDistance)*(1.-smoothstep(.07,.36,footprint))*(1.-smoothstep(1.,4.,stretch));
     col+=vec3(.24,.22,.169)*(line+.34*edge)*paint*(1.-snow)*(.77+.42*frost.x+.24*ripple.y);
    }
+   #ifndef NEON_ALLEY
    float across=st.x+(border-1.55)*cos(3.14159*floor(st.y));
    float along=(fract(st.y)-.5)*36.;
    // Mill Bridge has overhead pendants instead of alternating curb lights.
@@ -451,6 +453,7 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
    }
    float pool=exp(-sq(across/5.)-sq(along/6.));
    col+=approach*power*lights*vec3(.103,.083,.055)*(pool+.56*exp(-sq(across/.95)-sq(along/11.))*(.5+grit));
+   #endif
    if(p.x> -219.&&p.x<219.&&p.z> -17.&&p.z<137.)for(int i=0;i<4;i++){
     vec2 delta=p.xz-passing[i].xy;
     if(dot(delta,delta)>400.)continue;
@@ -466,6 +469,7 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
     col+=carPower[i]*vec3(.31,.217,.126)*smoothstep(1.6,3.1,along)*exp(-sq(along/10.)-sq(crossing/2.6))*(.6+mark*grit);
     col+=carPower[i]*vec3(.63,.032,.013)*streak*smoothstep(1.8,2.7,-along)*exp(-sq((axial+2.4)/4.2));
    }
+   #ifndef NEON_ALLEY
    float streak=exp(-sq((across+.15*ripple.y)/.54)-sq(along/12.));
    col+=approach*vec3(.18,.135,.074)*streak*wet*lights*power;
    if(approach<1.)for(int i=0;i<8;i++){
@@ -474,6 +478,7 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
     if(offset.y<4.||offset.y>10.)continue;
     col+=street[i].w*(1.-approach)*lights*vec3(.12,.095,.063)*exp(-dot(offset.xz,offset.xz)/28.);
    }
+   #endif
    col+=.088*vec3(1.)*exp(-sq((edgeDistance-.08)/.19));
    // The dedicated Hale's lamp is at the curb between grid fixtures.
    vec2 poolDelta=p.xz-vec2(-40.45,-8.);
@@ -548,16 +553,28 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
    }
   }
   ${town.runway?`
-  // Soft overlapping pools, broken up by wet patches and windblown snow.
-  if(lampSpill.w!=0.){
-   vec2 dp=p.xz-lampSpill.xy;
-   vec2 axis=normalize(cameraPosition.xz-lampSpill.xy+vec2(.001));
-   float crossLight=dot(dp,vec2(-axis.y,axis.x))+.14*ripple.y;
-   float reach=dot(dp,axis);
-   float pool=exp(-dot(dp,dp)/sq(lampSpill.z*1.16));
-   float sheen=exp(-sq(crossLight/.85)-sq((reach-2.)/6.4))*wet;
-   vec3 tint=lampSpill.w<0.?vec3(.52,.05,.019):vec3(.35,.275,.175);
-   col+=tint*lights*abs(lampSpill.w)*(pool*(.55+.54*grit)+.36*sheen);
+  // The chase moves or removes grid poles. Project the same live lamps
+  // as the fog pass onto the ground, including the snow beyond the curb.
+  // A wet glint runs toward the camera, disappearing on dry snow.
+  if(st.x<80.){
+   vec2 eye=cameraPosition.xz-p.xz;
+   vec2 sight=eye/max(.01,length(eye));
+   float shine=st.x>50.?0.:wet*(1.-curb);
+   for(int i=0;i<24;i++){
+    if(i>=streetCount)break;
+    vec4 src=street[i];
+    float h=src.y-p.y;
+    if(src.w<=0.||h<3.3||h>11.||(redLamps&(1u<<uint(i)))!=0u)continue;
+    vec2 offset=src.xz-p.xz-h*mastSlope[i];
+    float d2=dot(offset,offset);
+    if(d2>196.)continue;
+    float radius=.18+.4*h;
+    float beam=exp(-1.3*d2/sq(radius));
+    float reach=-dot(offset,sight);
+    float across=dot(offset,vec2(-sight.y,sight.x))+.28*ripple.y;
+    float glint=smoothstep(-.8,1.,reach)*exp(-sq(across/(.38+.027*abs(reach)))-sq((reach-3.)/5.));
+    col+=vec3(.108,.089,.064)*lights*src.w*(1.-smoothstep(10.,11.,h))*(beam+glint*shine*(.38+.65*grit));
+   }
   }
   // Break the reflected tube into narrow streaks across wet tire ruts.
   if(neon[0].w>0.)for(int i=0;i<3;i++){
@@ -874,8 +891,10 @@ function buildDistricts({glaze,room,streetLamp,pendant,T,U,scene,person,principa
     // One neighbour has strung a line to the opposite roof. Both ends
     // follow the grade of the actual houses, even across the steep bank.
     if(side<0)opposite={t,corner:hook(9.37)};
-    else if(opposite?.t===t&&x>0&&x<30&&z> -380&&z< -310)
-     run.hang(opposite.corner,hook(9.37),.94,1.04);
+    else if(opposite?.t===t&&x>0&&x<30&&z> -380&&z< -310){
+     const wire=run.hang(opposite.corner,hook(9.37),.94,1.04);
+     if(wire)wire.ember=true
+    }
     if(style<5){
      const center=style%2?1.1:-2.5;
      run.hang(hook(-9.37),hook(center),.34+.09*style,.58+.06*style,style===1);
